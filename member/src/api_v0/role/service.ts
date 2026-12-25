@@ -3,9 +3,9 @@ import type { RouteHandler } from "@hono/zod-openapi"
 import { and, desc, eq } from "drizzle-orm"
 import { can } from "../../../../share/permissions"
 import { appRoles, memberRoleHistory, memberRoles, members } from "../../../../share/drizzle/schema"
+import { conflictFromDatabase } from "../../core/database-errors"
 import type { AppTransaction } from "../../core/db"
 import type { AppContext } from "../../core/types"
-import { conflictForLastRoleManager } from "../member/service"
 import { getMemberRolesRoute, grantRoleRoute, listRolesRoute, revokeRoleRoute } from "./schema"
 
 // ロールの情報は、ブラウザや途中の経路に保存させない
@@ -161,8 +161,8 @@ export const revokeRoleService: RouteHandler<typeof revokeRoleRoute, AppContext>
     }
     return c.json(result, 200)
   } catch (error) {
-    const lastManager = conflictForLastRoleManager(error)
-    if (lastManager) return c.json(lastManager, 409)
+    const conflict = conflictFromDatabase(error)
+    if (conflict) return c.json(conflict, 409)
     throw error
   }
 }
