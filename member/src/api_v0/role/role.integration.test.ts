@@ -7,10 +7,9 @@ import type { appUser } from '../../core/auth'
 import { createRlsDatabase } from '../../core/db'
 import {
   applyAsNewUser,
+  applyMigrations,
   approveMember,
   promoteToAdmin,
-  replayThroughLatest,
-  replayThroughSplit,
 } from '../../../../share/testing/migrations'
 import { getMemberRolesService, grantRoleService, listRolesService, revokeRoleService } from './service'
 
@@ -50,14 +49,13 @@ const call = async (
 
 const setUp = async () => {
   const client = await PGlite.create()
-  await replayThroughSplit(client)
+  await applyMigrations(client)
   await applyAsNewUser(client, { userId: firstAdmin.id, memberId: firstAdminMember })
   await promoteToAdmin(client, firstAdmin.id)
   await approveMember(client, firstAdmin.id, firstAdminMember)
   await applyAsNewUser(client, { userId: second.id, memberId: secondMember })
   await approveMember(client, firstAdmin.id, secondMember)
   await applyAsNewUser(client, { userId: 'role-pending', memberId: pendingMember })
-  await replayThroughLatest(client)
   return client
 }
 
@@ -92,8 +90,9 @@ test('ロールを付けて外すと、結果と履歴が返る', async () => {
       assert.deepEqual(
         granted.body.history.map((row: { roleKey: string; action: string; actorUserId: string }) =>
           [row.roleKey, row.action, row.actorUserId]),
-        [['admin', 'grant', firstAdmin.id]],
-        '付与は 1 回だけ、付けた人と一緒に履歴に残る',
+        // 新しい順。member は、承認したときに付いた基本ロール
+        [['admin', 'grant', firstAdmin.id], ['member', 'grant', firstAdmin.id]],
+        'admin の付与は 1 回だけ、付けた人と一緒に履歴に残る',
       )
     }
 

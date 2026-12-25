@@ -1,3 +1,4 @@
+// 本物の migration を PGlite（テスト用の PostgreSQL）に流し、データベースの決まりを確かめる。
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
@@ -7,486 +8,135 @@ import { PGlite } from '@electric-sql/pglite'
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { CHECKED_PERMISSIONS } from '../../../share/permissions'
-import { conflictFromDatabase } from './database-errors'
-import { findPermissions } from './permissions'
 import {
   applyAsNewUser,
+  applyMigrations,
   approveMember,
-  createCurrentSchema,
-  createPlatformRolesAndAuthSchema,
-  membershipWorkflowMigrationPath,
-  migrationPath,
   promoteToAdmin,
-  replayThroughLatest,
-  replayThroughSplit,
-  roleTablesMigrationPath,
-  splitAuthSchemaMigrationPath,
 } from '../../../share/testing/migrations'
+import { conflictFromDatabase } from './database-errors'
+import { findPermissions } from './permissions'
 
-const confirmedTestDataPurgeRunbookPath = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../../supabase/runbooks/purge_confirmed_test_membership_data.sql',
-)
 const provisionRuntimeLoginRunbookPath = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../../supabase/runbooks/provision_app_runtime_login.sql',
 )
 
-const renderConfirmedFixturePurge = (source: string) => {
-  const replacements: Record<string, string> = {
-    REPLACE_WITH_PIPE_SEPARATED_VERIFICATION_IDS_OR_EMPTY: 'EMPTY',
-    REPLACE_WITH_PIPE_SEPARATED_SESSION_IDS_OR_EMPTY: 'EMPTY',
-    REPLACE_WITH_PIPE_SEPARATED_ACCOUNT_IDS_OR_EMPTY: 'account-1|account-2',
-    REPLACE_WITH_PIPE_SEPARATED_USER_IDS_OR_EMPTY: 'user-1|user-2',
-    REPLACE_WITH_PIPE_SEPARATED_MEMBER_IDS_OR_EMPTY:
-      '00000000-0000-4000-8000-000000000001|00000000-0000-4000-8000-000000000002|00000000-0000-4000-8000-000000000003',
-    REPLACE_WITH_PIPE_SEPARATED_GRADE_IDS_OR_EMPTY: '1',
-    'REPLACE_WITH_PIPE_SEPARATED_ACCOUNT_ID=>USER_ID_LINKS_OR_EMPTY':
-      'account-1=>user-1|account-2=>user-2',
-    'REPLACE_WITH_PIPE_SEPARATED_SESSION_ID=>USER_ID_LINKS_OR_EMPTY': 'EMPTY',
-    'REPLACE_WITH_PIPE_SEPARATED_USER_ID=>MEMBER_ID_LINKS_OR_EMPTY':
-      'user-1=>00000000-0000-4000-8000-000000000001|user-2=>00000000-0000-4000-8000-000000000002',
-    'REPLACE_WITH_PIPE_SEPARATED_MEMBER_ID=>GRADE_ID_LINKS_OR_EMPTY':
-      '00000000-0000-4000-8000-000000000001=>1|00000000-0000-4000-8000-000000000002=>1|00000000-0000-4000-8000-000000000003=>1',
-  }
-
-  return Object.entries(replacements).reduce(
-    (rendered, [placeholder, value]) => rendered.replaceAll(placeholder, value),
-    source,
-  )
-}
-
-test('reconciliation preserves the running Better Auth data and hardens RLS', async () => {
+// Supabase は anon などの API 用ロールを用意し、public に作った表を自動で見せる設定にしている。
+// このファイルの他のテストは、これらのロールがない PostgreSQL で migration が流れることの確認も兼ねる。
+test('Supabase の API 用ロールには、業務の表を見せない', async () => {
   const client = await PGlite.create()
-
   try {
-    await createPlatformRolesAndAuthSchema(client)
-    await createCurrentSchema(client)
-    await client.exec(await readFile(migrationPath, 'utf8'))
-
-    const counts = await client.query<{
-      accounts: number
-      events: number
-      grades: number
-      members: number
-      users: number
-    }>(`
-      select
-        (select count(*)::int from account) as accounts,
-        (select count(*)::int from event_messages) as events,
-        (select count(*)::int from grades) as grades,
-        (select count(*)::int from members) as members,
-        (select count(*)::int from "user") as users
-    `)
-    assert.deepEqual(counts.rows[0], {
-      accounts: 2,
-      events: 1,
-      grades: 1,
-      members: 3,
-      users: 2,
-    })
-
-    const legacyFunction = await client.query<{ exists: boolean }>(`
-      select to_regprocedure('public.handle_new_user()') is not null as exists
-    `)
-    assert.equal(legacyFunction.rows[0].exists, false)
-
-    await assert.rejects(
-      client.query(`
-        insert into account (
-          id, account_id, provider_id, user_id, created_at, updated_at
-        ) values ('duplicate', 'github-1', 'github', 'user-2', now(), now())
-      `),
-      /account_provider_account_unique/,
-    )
-
     await client.exec(`
-      set role app_rls;
-      select set_config('app.current_user_id', 'user-2', false);
-      select set_config('app.current_member_id', '00000000-0000-4000-8000-000000000002', false);
-      select set_config('app.current_user_role', 'user', false);
+      create role anon; create role authenticated; create role service_role;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
     `)
-    const visibleMembers = await client.query<{ count: number }>(
-      'select count(*)::int as count from members',
-    )
-    assert.equal(visibleMembers.rows[0].count, 1)
+    await applyMigrations(client)
+    // この先の migration で作る表にも、権限が付かないこと
+    await client.exec('create table public.future_table (id integer primary key)')
+
+    const grants = await client.query(`
+      select grantee, table_schema, table_name from information_schema.role_table_grants
+      where grantee in ('anon', 'authenticated', 'service_role')
+        and table_schema in ('public', 'app_auth', 'app_private', 'app_api')
+    `)
+    assert.deepEqual(grants.rows, [])
   } finally {
     await client.close()
   }
 })
 
-test('reconciliation converges an empty legacy replay to Better Auth tables', async () => {
+test('運用手順で作る接続用のログインは、app_rls を通してだけデータを扱える', async () => {
   const client = await PGlite.create()
-
   try {
-    await createPlatformRolesAndAuthSchema(client)
-    await client.exec(`
-      create table grades (
-        id integer primary key,
-        display_grade text not null,
-        created_at timestamptz not null default now(),
-        updated_at timestamptz not null default now()
-      );
-      create table members (
-        name text not null,
-        grade integer not null references grades(id) on delete set null,
-        emergency_contact text not null,
-        student_id text not null,
-        student_email text not null,
-        insurance boolean not null default false,
-        some_allergy boolean not null default false,
-        created_at timestamptz not null default now(),
-        updated_at timestamptz not null default now(),
-        member_id uuid primary key default gen_random_uuid()
-      );
-      create table users (
-        discord_user_id text primary key,
-        display_name text not null,
-        member_id uuid references members(member_id) on delete set null
-      );
-    `)
+    await applyMigrations(client)
+    await applyAsNewUser(client, { userId: 'runtime-user', memberId: '00000000-0000-4000-8000-000000000101' })
+    await client.exec(`select set_config('app.current_user_id', '', false)`)
 
-    await client.exec(await readFile(migrationPath, 'utf8'))
+    const runbook = (await readFile(provisionRuntimeLoginRunbookPath, 'utf8'))
+      .replaceAll('REPLACE_WITH_APP_RUNTIME_LOGIN_ROLE', 'runtime_login')
+      .replaceAll('REPLACE_WITH_STRONG_RANDOM_PASSWORD', 'pglite-test-password-32-characters-minimum')
+    await client.exec(runbook)
 
-    const reconciled = await client.query<{
-      account_exists: boolean
-      event_exists: boolean
-      legacy_users_removed: boolean
-      user_exists: boolean
-      year_exists: boolean
-    }>(`
-      select
-        to_regclass('public.account') is not null as account_exists,
-        to_regclass('public.event_messages') is not null as event_exists,
-        to_regclass('public.users') is null as legacy_users_removed,
-        to_regclass('public."user"') is not null as user_exists,
-        exists (
-          select 1 from information_schema.columns
-          where table_schema = 'public' and table_name = 'grades' and column_name = 'year'
-        ) as year_exists
+    const role = await client.query(`
+      select rolcanlogin as can_login, rolsuper as is_superuser, rolbypassrls as bypasses_rls,
+             pg_has_role('runtime_login', 'app_rls', 'USAGE') as can_use_app_rls
+      from pg_roles where rolname = 'runtime_login'
     `)
-    assert.deepEqual(reconciled.rows[0], {
-      account_exists: true,
-      event_exists: true,
-      legacy_users_removed: true,
-      user_exists: true,
-      year_exists: true,
+    assert.deepEqual(role.rows[0], {
+      can_login: true, is_superuser: false, bypasses_rls: false, can_use_app_rls: true,
     })
+    const directGrants = await client.query(`
+      select table_name from information_schema.role_table_grants where grantee = 'runtime_login'
+    `)
+    assert.deepEqual(directGrants.rows, [], '表の権限を直接は持たない')
+
+    // 誰が呼んでいるかを伝えないと、ログインの表は読めるが、部員の行は 1 つも見えない
+    await client.exec('reset all; set role runtime_login')
+    const visible = await client.query(`
+      select (select count(*)::int from app_auth."user") as users,
+             (select count(*)::int from public.members) as members
+    `)
+    assert.deepEqual(visible.rows[0], { users: 1, members: 0 })
   } finally {
     await client.close()
   }
 })
 
-test('membership workflow requires the audited purge, retains events, and hardens runtime privileges', async () => {
+test('部員の状態は決まった手順でしか変えられず、変えた人の記録が残る', async () => {
   const client = await PGlite.create()
-
+  const admin = '00000000-0000-4000-8000-000000000201'
+  const applicant = '00000000-0000-4000-8000-000000000202'
   try {
-    await createPlatformRolesAndAuthSchema(client)
-    await createCurrentSchema(client)
-    await client.exec(await readFile(migrationPath, 'utf8'))
-    const workflowMigration = await readFile(membershipWorkflowMigrationPath, 'utf8')
+    await applyMigrations(client)
+    await applyAsNewUser(client, { userId: 'workflow-admin', memberId: admin })
+    await promoteToAdmin(client, 'workflow-admin')
+    await approveMember(client, 'workflow-admin', admin)
+    await applyAsNewUser(client, { userId: 'workflow-user', memberId: applicant })
+
+    // 申請した本人として
+    await client.exec(`set role app_rls; select set_config('app.current_user_id', 'workflow-user', false)`)
     await assert.rejects(
-      client.exec(workflowMigration),
-      /membership workflow requires empty replaced tables/,
-    )
-    // The migration opens its own transaction, so the refusal leaves it aborted
-    // until it is ended explicitly.
-    await client.exec('rollback')
-
-    const purgeRunbook = renderConfirmedFixturePurge(
-      await readFile(confirmedTestDataPurgeRunbookPath, 'utf8'),
-    )
-    await assert.rejects(
-      client.exec(purgeRunbook.replace('account-2=>user-2', 'account-2=>user-1')),
-      /account->user audit failed/,
-    )
-    await client.exec('rollback')
-    await client.exec(purgeRunbook)
-    await client.exec(workflowMigration)
-
-    const result = await client.query<{
-      accounts: number
-      communities: number
-      events: number
-      grades: number
-      members: number
-      profiles: number
-      users: number
-    }>(`
-      select
-        (select count(*)::int from account) as accounts,
-        (select count(*)::int from community_identities) as communities,
-        (select count(*)::int from event_messages) as events,
-        (select count(*)::int from grades) as grades,
-        (select count(*)::int from members) as members,
-        (select count(*)::int from member_directory_profiles) as profiles,
-        (select count(*)::int from "user") as users
-    `)
-    assert.deepEqual(result.rows[0], {
-      accounts: 0,
-      communities: 0,
-      events: 1,
-      grades: 11,
-      members: 0,
-      profiles: 0,
-      users: 0,
-    })
-
-    const gradeCodes = await client.query<{ code: string }>(
-      'select code from grades order by sort_order',
-    )
-    assert.deepEqual(
-      gradeCodes.rows.map(({ code }) => code),
-      ['B1', 'B2', 'B3', 'B4', 'M1', 'M2', 'D1', 'D2', 'D3', 'OB_OG', 'OTHER'],
-    )
-
-    const schema = await client.query<{
-      directory_view_exists: boolean
-      legacy_discord_id_exists: boolean
-      status_history_exists: boolean
-    }>(`
-      select
-        to_regclass('app_api.member_directory_entries') is not null as directory_view_exists,
-        exists (
-          select 1 from information_schema.columns
-          where table_schema = 'public'
-            and table_name = 'user'
-            and column_name = 'discord_user_id'
-        ) as legacy_discord_id_exists,
-        to_regclass('public.member_status_history') is not null as status_history_exists
-    `)
-    assert.deepEqual(schema.rows[0], {
-      directory_view_exists: true,
-      legacy_discord_id_exists: false,
-      status_history_exists: true,
-    })
-
-    const serviceRoleGrants = await client.query<{ count: number }>(`
-      select count(*)::int as count
-      from information_schema.role_table_grants
-      where grantee = 'service_role'
-        and table_schema in ('public', 'app_private', 'app_api')
-    `)
-    assert.equal(serviceRoleGrants.rows[0].count, 0)
-
-    await client.exec('create table public.service_role_default_privilege_probe (id integer primary key)')
-    const serviceRoleDefaultGrant = await client.query<{ allowed: boolean }>(`
-      select has_table_privilege(
-        'service_role',
-        'public.service_role_default_privilege_probe',
-        'select'
-      ) as allowed
-    `)
-    assert.equal(serviceRoleDefaultGrant.rows[0].allowed, false)
-    await client.exec('drop table public.service_role_default_privilege_probe')
-
-    await client.exec(`
-      set role app_rls;
-      insert into "user" (
-        id, name, email, email_verified, created_at, updated_at, role
-      ) values
-        (
-          'workflow-admin', 'Workflow Admin', 'workflow-admin@example.test',
-          true, now(), now(), 'admin'
-        ),
-        (
-          'workflow-user', 'Workflow User', 'workflow-user@example.test',
-          true, now(), now(), 'user'
-        );
-      select set_config('app.current_user_id', 'workflow-admin', false);
-      select set_config('app.current_member_id', '', false);
-      select set_config('app.current_user_role', 'admin', false);
-      insert into members (
-        member_id, registered_name, grade_id, emergency_contact,
-        student_id, student_email
-      ) values (
-        '00000000-0000-4000-8000-000000000099', 'Workflow Applicant', 1,
-        'contact', 'WORKFLOW099', 'workflow099@example.test'
-      );
-
-      select set_config('app.current_user_id', 'workflow-user', false);
-      select set_config(
-        'app.current_member_id',
-        '00000000-0000-4000-8000-000000000100',
-        false
-      );
-      select set_config('app.current_user_role', 'user', false);
-      insert into members (
-        member_id, registered_name, grade_id, emergency_contact,
-        student_id, student_email
-      ) values (
-        '00000000-0000-4000-8000-000000000100', 'Workflow User', 1,
-        'contact', 'WORKFLOW100', 'workflow100@example.test'
-      );
-    `)
-    const history = await client.query<{ count: number }>(`
-      select count(*)::int as count
-      from member_status_history
-      where member_id = '00000000-0000-4000-8000-000000000100'
-    `)
-    assert.equal(history.rows[0].count, 1)
-    await assert.rejects(
-      client.exec(`
-        update members
-        set application_version = application_version + 2
-        where member_id = '00000000-0000-4000-8000-000000000100'
-      `),
+      client.exec(`update public.members set application_version = application_version + 2 where member_id = '${applicant}'`),
       /member application version must increase by exactly one/,
     )
     await assert.rejects(
-      client.exec(`
-        update members
-        set member_status = 'active',
-            reviewed_at = now(),
-            reviewed_by_user_id = 'workflow-user',
-            application_version = application_version + 1
-        where member_id = '00000000-0000-4000-8000-000000000100'
-      `),
-      /only an admin may approve or reject a pending application/,
+      approveMember(client, 'workflow-user', applicant),
+      /member.review is required to approve or reject/,
+      '自分の申請を自分で承認できない',
     )
     await assert.rejects(
       client.exec(`
-        insert into member_status_history (
-          member_id, from_status, to_status, reason
-        ) values (
-          '00000000-0000-4000-8000-000000000100',
-          'pending', 'active', 'forged'
-        )
+        insert into public.member_status_history (member_id, from_status, to_status, changed_by_user_id)
+        values ('${applicant}', 'pending', 'active', 'forged')
       `),
-      /permission denied/i,
+      /permission denied/,
+      '履歴を直接は書けない',
     )
 
-    await client.exec(`
-      select set_config('app.current_user_id', 'workflow-admin', false);
-      select set_config('app.current_member_id', '', false);
-      select set_config('app.current_user_role', 'admin', false);
-      update members
-      set member_status = 'active',
-          reviewed_at = now(),
-          reviewed_by_user_id = 'workflow-admin',
-          application_version = application_version + 1
-      where member_id = '00000000-0000-4000-8000-000000000100';
+    await approveMember(client, 'workflow-admin', applicant)
+    // アカウントを消しても、誰が変えたかの記録は残る
+    await client.exec(`delete from app_auth."user" where id in ('workflow-user', 'workflow-admin'); reset role`)
+    const history = await client.query(`
+      select to_status, changed_by_user_id from public.member_status_history
+      where member_id = '${applicant}' order by history_id
     `)
-    await assert.rejects(
-      client.exec(`delete from "user" where id = 'workflow-admin'`),
-      /foreign key constraint|violates foreign key/i,
-    )
-    await client.exec(`delete from "user" where id = 'workflow-user'`)
-    const actorSnapshots = await client.query<{ changed_by_user_id: string }>(`
-      select changed_by_user_id
-      from member_status_history
-      where member_id = '00000000-0000-4000-8000-000000000100'
-      order by history_id
-    `)
-    assert.deepEqual(
-      actorSnapshots.rows.map(({ changed_by_user_id }) => changed_by_user_id),
-      ['workflow-user', 'workflow-admin'],
-    )
-
-    await client.exec('reset role; reset all')
-    const runtimeLoginRunbook = (
-      await readFile(provisionRuntimeLoginRunbookPath, 'utf8')
-    )
-      .replaceAll('REPLACE_WITH_APP_RUNTIME_LOGIN_ROLE', 'workflow_runtime_login')
-      .replaceAll(
-        'REPLACE_WITH_STRONG_RANDOM_PASSWORD',
-        'pglite-test-password-32-characters-minimum',
-      )
-    await client.exec(runtimeLoginRunbook)
-    const runtimeRole = await client.query<{
-      can_use_inherited_privileges: boolean
-      can_login: boolean
-      inherits: boolean
-      is_member: boolean
-      bypasses_rls: boolean
-      owns_database: boolean
-    }>(`
-      select
-        rolcanlogin as can_login,
-        rolinherit as inherits,
-        rolbypassrls as bypasses_rls,
-        pg_has_role('workflow_runtime_login', 'app_rls', 'MEMBER') as is_member,
-        pg_has_role('workflow_runtime_login', 'app_rls', 'USAGE')
-          as can_use_inherited_privileges,
-        exists (
-          select 1
-          from pg_database
-          where datdba = pg_roles.oid
-        ) as owns_database
-      from pg_roles
-      where rolname = 'workflow_runtime_login'
-    `)
-    assert.deepEqual(runtimeRole.rows[0], {
-      can_use_inherited_privileges: true,
-      can_login: true,
-      inherits: true,
-      is_member: true,
-      bypasses_rls: false,
-      owns_database: false,
-    })
-
-    const runtimeDirectGrants = await client.query<{ count: number }>(`
-      select count(*)::int as count
-      from information_schema.role_table_grants
-      where grantee = 'workflow_runtime_login'
-        and table_schema in ('public', 'app_private', 'app_api')
-    `)
-    assert.equal(runtimeDirectGrants.rows[0].count, 0)
-
-    await client.exec('reset all; set role workflow_runtime_login')
-    const inheritedAccess = await client.query<{
-      auth_users: number
-      business_members: number
-    }>(`
-      select
-        (select count(*)::int from "user") as auth_users,
-        (select count(*)::int from members) as business_members
-    `)
-    assert.deepEqual(inheritedAccess.rows[0], {
-      auth_users: 1,
-      business_members: 0,
-    })
-    await client.exec('reset role; reset all')
+    assert.deepEqual(history.rows, [
+      { to_status: 'pending', changed_by_user_id: 'workflow-user' },
+      { to_status: 'active', changed_by_user_id: 'workflow-admin' },
+    ])
   } finally {
     await client.close()
   }
 })
 
-test('membership workflow fresh replay does not require Supabase API roles', async () => {
+test('ログインの表と業務の表は、外部キーでつながっていない', async () => {
   const client = await PGlite.create()
 
   try {
-    await createCurrentSchema(client, false)
-    await client.exec(await readFile(membershipWorkflowMigrationPath, 'utf8'))
-
-    const replay = await client.query<{
-      grades: number
-      members: number
-      workflow_guard_exists: boolean
-    }>(`
-      select
-        (select count(*)::int from grades) as grades,
-        (select count(*)::int from members) as members,
-        to_regprocedure('app_private.enforce_member_workflow()') is not null
-          as workflow_guard_exists
-    `)
-    assert.deepEqual(replay.rows[0], {
-      grades: 11,
-      members: 0,
-      workflow_guard_exists: true,
-    })
-  } finally {
-    await client.close()
-  }
-})
-
-test('splitting the auth schema leaves no reference from the domain into app_auth', async () => {
-  const client = await PGlite.create()
-
-  try {
-    await createCurrentSchema(client, false)
-    await client.exec(await readFile(membershipWorkflowMigrationPath, 'utf8'))
-    await client.exec(await readFile(splitAuthSchemaMigrationPath, 'utf8'))
+    await applyMigrations(client)
 
     const layout = await client.query<{
       auth_tables: number
@@ -514,9 +164,7 @@ test('splitting the auth schema leaves no reference from the domain into app_aut
       user_has_domain_columns: 0,
     })
 
-    // A foreign key cannot span databases. If one is ever added across this
-    // boundary, moving the authentication store becomes a schema migration
-    // again, so the absence is asserted rather than left to review.
+    // 外部キーは、データベースをまたげない。1 つでもあると、ログインの表を別のデータベースへ移せなくなる。
     const crossings = await client.query<{ constraint_name: string }>(`
       select con.conname as constraint_name
       from pg_constraint con
@@ -536,67 +184,13 @@ test('splitting the auth schema leaves no reference from the domain into app_aut
   }
 })
 
-// U-1 (docs/aidlc/unit-of-work.md): roles move off the login account and onto
-// the member. The migration only adds, so what matters is that it carries the
-// existing state across unchanged and that the new tables refuse a grant the
-// requirements say must be impossible.
-test('the role tables carry the existing admin column across unchanged', async () => {
+test('部員でない人には、ロールを付けられない', async () => {
   const client = await PGlite.create()
 
   try {
-    await replayThroughSplit(client)
-    const adminMemberId = '00000000-0000-4000-8000-000000000201'
-    const plainMemberId = '00000000-0000-4000-8000-000000000202'
+    await applyMigrations(client)
 
-    await applyAsNewUser(client, { userId: 'role-admin', memberId: adminMemberId })
-    await promoteToAdmin(client, 'role-admin')
-    await approveMember(client, 'role-admin', adminMemberId)
-
-    await applyAsNewUser(client, { userId: 'role-member', memberId: plainMemberId })
-    await approveMember(client, 'role-admin', plainMemberId)
-
-    await client.exec(await readFile(roleTablesMigrationPath, 'utf8'))
-
-    // Everyone active holds the base role; only the old column's admin also
-    // holds admin. Until U-4 removes that column the two must agree.
-    const grants = await client.query<{ member_id: string; role_key: string }>(`
-      select member_id::text, role_key
-      from public.member_roles
-      order by member_id, role_key
-    `)
-    assert.deepEqual(grants.rows, [
-      { member_id: '00000000-0000-4000-8000-000000000201', role_key: 'admin' },
-      { member_id: '00000000-0000-4000-8000-000000000201', role_key: 'member' },
-      { member_id: '00000000-0000-4000-8000-000000000202', role_key: 'member' },
-    ])
-
-    // The base role opens the directory and nothing else. Everything an
-    // administrator can do has to be reachable from the admin role instead.
-    const carried = await client.query<{ role_key: string; permissions: number }>(`
-      select role_key, count(*)::int as permissions
-      from public.role_permissions
-      group by role_key
-      order by role_key
-    `)
-    assert.deepEqual(carried.rows, [
-      { role_key: 'admin', permissions: 7 },
-      { role_key: 'member', permissions: 1 },
-    ])
-  } finally {
-    await client.close()
-  }
-})
-
-test('a role cannot be granted to someone who is not a member', async () => {
-  const client = await PGlite.create()
-
-  try {
-    await replayThroughSplit(client)
-    await client.exec(await readFile(roleTablesMigrationPath, 'utf8'))
-
-    // FR-4.6. There is no member row to point at, so the grant has nowhere to
-    // land — the constraint refuses it rather than the application remembering
-    // to check.
+    // FR-4.6。アプリが確かめ忘れても、外部キーが断る
     await assert.rejects(
       client.exec(`
         insert into public.member_roles (member_id, role_key, granted_by_user_id)
@@ -609,40 +203,12 @@ test('a role cannot be granted to someone who is not a member', async () => {
   }
 })
 
-test('the role migration refuses to run when an admin has no member row', async () => {
+// 権限の名前を書き間違えると、誰も持っていない権限を求めることになり、エラーも出ずに全員が断られる。
+test('コードが確かめる権限は、すべてデータベースにある', async () => {
   const client = await PGlite.create()
 
   try {
-    await replayThroughSplit(client)
-    await client.exec(`
-      insert into app_auth."user" (id, name, email, email_verified, created_at, updated_at)
-      values ('stray-admin', 'Stray', 'stray@example.test', true, now(), now());
-      insert into public.app_accounts (user_id, member_id, role)
-      values ('stray-admin', null, 'admin');
-    `)
-
-    // docs/aidlc/intent.md 6.4 settles that an administrator is always a member.
-    // Such an account cannot hold a role, and quietly dropping its privileges
-    // mid-migration would be a worse outcome than refusing to migrate.
-    await assert.rejects(
-      client.exec(await readFile(roleTablesMigrationPath, 'utf8')),
-      /have no member row/,
-    )
-  } finally {
-    await client.close()
-  }
-})
-
-// U-2 (docs/aidlc/unit-of-work.md). Permissions live in the database, so a
-// permission name in the source is just a string: misspell it and the check
-// silently asks for something nobody holds. This is the check that makes the
-// mismatch fail here instead of in production.
-test('every permission the code checks exists in the database', async () => {
-  const client = await PGlite.create()
-
-  try {
-    await replayThroughSplit(client)
-    await client.exec(await readFile(roleTablesMigrationPath, 'utf8'))
+    await applyMigrations(client)
 
     const stored = await client.query<{ permission_key: string }>(
       'select permission_key from public.permissions',
@@ -653,28 +219,23 @@ test('every permission the code checks exists in the database', async () => {
     assert.deepEqual(
       missing,
       [],
-      'these permission names appear in the code but not in the database',
+      'コードにあるのに、データベースにない権限がある',
     )
   } finally {
     await client.close()
   }
 })
 
-// U-3 exercises the real migration under app_rls, independently of API stubs.
-test('database permissions replace role claims and keep independent grants independent', async () => {
+test('データベースは、アプリの申告ではなくロールから権限を決める', async () => {
   const client = await PGlite.create()
   const adminId = '00000000-0000-4000-8000-000000000401'
   const memberId = '00000000-0000-4000-8000-000000000402'
   try {
-    await replayThroughSplit(client)
+    await applyMigrations(client)
     await applyAsNewUser(client, { userId: 'permission-admin', memberId: adminId })
     await promoteToAdmin(client, 'permission-admin')
     await approveMember(client, 'permission-admin', adminId)
     await applyAsNewUser(client, { userId: 'permission-member', memberId })
-    await client.exec(await readFile(roleTablesMigrationPath, 'utf8'))
-    await client.exec(await readFile(resolve(dirname(roleTablesMigrationPath), '20261105072955_enforce_permissions.sql'), 'utf8'))
-    const obsolete = await client.query(`select column_name from information_schema.columns where table_name = 'app_accounts' and column_name = 'role'`)
-    assert.equal(obsolete.rows.length, 0)
     const policies = await client.query<{ qual: string; with_check: string }>(`select qual, with_check from pg_policies where schemaname in ('public', 'app_auth')`)
     assert.doesNotMatch(JSON.stringify(policies.rows), /current_user_role|current_member_id',/)
     await client.exec(`
@@ -717,13 +278,11 @@ test('API と RLS は同じ権限を求める', async () => {
   const adminId = '00000000-0000-4000-8000-000000000501'
   const memberId = '00000000-0000-4000-8000-000000000502'
   try {
-    await replayThroughSplit(client)
+    await applyMigrations(client)
     await applyAsNewUser(client, { userId: 'same-admin', memberId: adminId })
     await promoteToAdmin(client, 'same-admin')
     await approveMember(client, 'same-admin', adminId)
     await applyAsNewUser(client, { userId: 'same-member', memberId })
-    await client.exec(await readFile(roleTablesMigrationPath, 'utf8'))
-    await client.exec(await readFile(resolve(dirname(roleTablesMigrationPath), '20261105072955_enforce_permissions.sql'), 'utf8'))
 
     // same-member には、同じ権限（member.review）を含む 2 つのロールを付ける。
     // same-outsider はログインしただけで、部員の行がない。
@@ -768,7 +327,7 @@ test('RLS は API より緩く、個人情報の流出と権限の拡大だけ�
   const client = await PGlite.create()
   const id = (n: number) => `00000000-0000-4000-8000-000000000${n}`
   try {
-    await replayThroughSplit(client)
+    await applyMigrations(client)
     await applyAsNewUser(client, { userId: 'rls-admin', memberId: id(601) })
     await promoteToAdmin(client, 'rls-admin')
     await approveMember(client, 'rls-admin', id(601))
@@ -776,8 +335,6 @@ test('RLS は API より緩く、個人情報の流出と権限の拡大だけ�
     await applyAsNewUser(client, { userId: 'rls-reviewer', memberId: id(603) })
     await applyAsNewUser(client, { userId: 'rls-editor', memberId: id(604) })
     await applyAsNewUser(client, { userId: 'rls-plain', memberId: id(605) })
-    await client.exec(await readFile(roleTablesMigrationPath, 'utf8'))
-    await client.exec(await readFile(resolve(dirname(roleTablesMigrationPath), '20261105072955_enforce_permissions.sql'), 'utf8'))
 
     // 部員を管理する権限を 1 つずつ持つロールを作る。
     // 606 はロールを持つが誰とも結び付いていない部員、607 はロールのない部員。
@@ -865,7 +422,7 @@ test('reaction.read だけを持つ人は、部員の情報を読めるが変え
   const reactionReader = '00000000-0000-4000-8000-000000000612'
   const other = '00000000-0000-4000-8000-000000000613'
   try {
-    await replayThroughSplit(client)
+    await applyMigrations(client)
     await applyAsNewUser(client, { userId: 'reaction-admin', memberId: admin })
     await promoteToAdmin(client, 'reaction-admin')
     await approveMember(client, 'reaction-admin', admin)
@@ -873,7 +430,6 @@ test('reaction.read だけを持つ人は、部員の情報を読めるが変え
     await approveMember(client, 'reaction-admin', reactionReader)
     await applyAsNewUser(client, { userId: 'reaction-other', memberId: other })
     await approveMember(client, 'reaction-admin', other)
-    await replayThroughLatest(client)
     await client.exec(`
       insert into public.member_directory_profiles (member_id, display_name) values ('${other}', 'Other')
       on conflict do nothing;
@@ -920,17 +476,13 @@ test('ロールの変更は履歴に残り、最後の管理者は外せない',
   const client = await PGlite.create()
   const firstAdmin = '00000000-0000-4000-8000-000000000701'
   const secondAdmin = '00000000-0000-4000-8000-000000000702'
-  const migration = (name: string) => readFile(resolve(dirname(roleTablesMigrationPath), name), 'utf8')
   try {
-    await replayThroughSplit(client)
+    await applyMigrations(client)
     await applyAsNewUser(client, { userId: 'history-first', memberId: firstAdmin })
     await promoteToAdmin(client, 'history-first')
     await approveMember(client, 'history-first', firstAdmin)
     await applyAsNewUser(client, { userId: 'history-second', memberId: secondAdmin })
     await approveMember(client, 'history-first', secondAdmin)
-    await client.exec(await readFile(roleTablesMigrationPath, 'utf8'))
-    await client.exec(await migration('20261105072955_enforce_permissions.sql'))
-    await client.exec(await migration('20261109180000_role_history_and_last_manager.sql'))
 
     const historyOf = async (memberId: string) =>
       (await client.query<{ role_key: string; action: string; actor_user_id: string }>(
@@ -947,6 +499,7 @@ test('ロールの変更は履歴に残り、最後の管理者は外せない',
       values ('${secondAdmin}', 'admin', 'history-first');
     `)
     assert.deepEqual(await historyOf(secondAdmin), [
+      { role_key: 'member', action: 'grant', actor_user_id: 'history-first' }, // 承認したときに付いた基本ロール
       { role_key: 'admin', action: 'grant', actor_user_id: 'history-first' },
     ], '付与が、付けた人と一緒に履歴に残る')
 
@@ -1007,18 +560,13 @@ test('退部するとロールが外れ、最後の管理者は退部させら�
   const client = await PGlite.create()
   const admin = '00000000-0000-4000-8000-000000000801'
   const leaver = '00000000-0000-4000-8000-000000000802'
-  const migration = (name: string) => readFile(resolve(dirname(roleTablesMigrationPath), name), 'utf8')
   try {
-    await replayThroughSplit(client)
+    await applyMigrations(client)
     await applyAsNewUser(client, { userId: 'withdraw-admin', memberId: admin })
     await promoteToAdmin(client, 'withdraw-admin')
     await approveMember(client, 'withdraw-admin', admin)
     await applyAsNewUser(client, { userId: 'withdraw-leaver', memberId: leaver })
     await approveMember(client, 'withdraw-admin', leaver)
-    await client.exec(await readFile(roleTablesMigrationPath, 'utf8'))
-    await client.exec(await migration('20261105072955_enforce_permissions.sql'))
-    await client.exec(await migration('20261109180000_role_history_and_last_manager.sql'))
-    await client.exec(await migration('20261110090000_remove_roles_on_withdrawal.sql'))
 
     const rolesOf = async (memberId: string) =>
       (await client.query<{ role_key: string }>(
@@ -1070,7 +618,7 @@ test('退部するとロールが外れ、最後の管理者は退部させら�
 test('学籍番号・学生メールの重複は、制約の名前から API の応答に変わる', async () => {
   const client = await PGlite.create()
   try {
-    await replayThroughSplit(client)
+    await applyMigrations(client)
     await applyAsNewUser(client, { userId: 'dup-first', memberId: '00000000-0000-4000-8000-000000000811' })
     const insertMember = (studentId: string, studentEmail: string) => drizzle(client).execute(sql`
       insert into public.members (member_id, registered_name, grade_id, emergency_contact, student_id, student_email)

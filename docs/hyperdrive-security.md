@@ -40,10 +40,10 @@ Use a maintenance window. Do not deploy the new Worker code halfway through
 this sequence.
 
 1. Back up the database and stop application writes.
-2. Audit every existing test row, fill a private copy of
-   `supabase/runbooks/purge_confirmed_test_membership_data.sql`, and execute it.
-3. Apply `20260716123951_membership_workflow.sql`. It refuses to run while any
-   replaced authentication/member/grade table is non-empty.
+2. Prepare a new, empty database. A database created before the migrations were
+   rewritten on 2026-12-25 cannot be upgraded in place
+   (`docs/database-migrations.md`).
+3. Apply every file under `supabase/migrations/` in order.
 4. Fill and execute a private copy of
    `supabase/runbooks/provision_app_runtime_login.sql` with a generated password
    of at least 32 characters.
@@ -60,10 +60,9 @@ this sequence.
 
    Each result must show `caching.disabled: true`, and the origin user must be
    the dedicated login rather than `postgres`.
-7. Apply the schema split, `20260727000000_split_auth_schema.sql`.
-8. Confirm every Worker has the secrets listed under "Required secrets" before
+7. Confirm every Worker has the secrets listed under "Required secrets" before
    deploying. A missing one fails at runtime, not at deploy time.
-9. Deploy all three Workers and exercise sign-in, Discord verification,
+8. Deploy all three Workers and exercise sign-in, Discord verification,
    application submission, approval, and directory access. Restore writes only
    after these checks pass.
 
