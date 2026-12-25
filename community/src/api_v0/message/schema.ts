@@ -39,36 +39,39 @@ export const eventMessageSchema = z.object({
     updatedAt: z.string().openapi({ example: "2026-07-01T12:00:00Z" }),
 }).openapi("EventMessage")
 
-export const reactionMemberSchema = z.object({
-    discordUserId: discordSnowflakeSchema,
-    discordUsername: z.string(),
-    discordGlobalName: z.string().nullable(),
-    userId: z.string().nullable(),
-    userName: z.string().nullable(),
+// 在籍中の部員だけが持つ情報
+export const activeMemberSchema = z.object({
+    memberId: z.string(),
+    userId: z.string(),
+    name: z.string(),
     displayName: z.string().nullable(),
-    email: z.string().nullable(),
-    memberId: z.string().nullable(),
-    memberName: z.string().nullable(),
-    memberStatus: z.enum(["pending", "active", "rejected", "withdrawn"]).nullable(),
+    accountEmail: z.string().nullable(),
     displayGrade: z.string().nullable(),
-    studentId: z.string().nullable(),
-    studentEmail: z.string().nullable(),
-    emergencyContact: z.string().nullable(),
-    insurance: z.boolean().nullable(),
-    someAllergy: z.boolean().nullable(),
+    studentId: z.string(),
+    studentEmail: z.string(),
+    emergencyContact: z.string(),
+    insurance: z.boolean(),
+    someAllergy: z.boolean(),
     allergyDetails: z.string().nullable(),
     skills: z.array(z.string()),
     interests: z.array(z.string()),
     currentActivities: z.string().nullable(),
     bio: z.string().nullable(),
+}).openapi("ActiveMember")
+
+export const reactionPersonSchema = z.object({
+    discordUserId: discordSnowflakeSchema,
+    discordUsername: z.string(),
+    discordGlobalName: z.string().nullable(),
     discordNickname: z.string().nullable(),
     discordRoles: z.array(z.string()),
     reactions: z.array(z.string()),
-}).openapi("ReactionMember")
+    member: activeMemberSchema.nullable().openapi({
+        description: "在籍中の部員の情報。申請中・却下・退部・未申請の人は null（未登録）",
+    }),
+}).openapi("ReactionPerson")
 
-// A reaction badge renders names only. Keeping this separate from
-// reactionMemberSchema stops the private member fields from being serialised
-// once per member per emoji; they are sent once in `members` instead.
+// リアクションのバッジに出す名前だけ。非公開の情報は people に 1 人 1 回だけ入れる
 export const reactionParticipantSchema = z.object({
     discordUserId: discordSnowflakeSchema,
     discordUsername: z.string(),
@@ -84,7 +87,7 @@ export const messageReactionSummarySchema = z.object({
         count: z.number(),
         users: z.array(reactionParticipantSchema),
     })),
-    members: z.array(reactionMemberSchema),
+    people: z.array(reactionPersonSchema),
 }).openapi("MessageReactionSummary")
 
 // create

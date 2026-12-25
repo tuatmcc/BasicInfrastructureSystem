@@ -11,7 +11,7 @@ import {
   promoteToAdmin,
   replayThroughLatest,
   replayThroughSplit,
-} from '../../core/testing/migrations'
+} from '../../../../share/testing/migrations'
 import { getMemberRolesService, grantRoleService, listRolesService, revokeRoleService } from './service'
 
 type JsonResponse = { body: any; status: number }

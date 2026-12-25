@@ -16,7 +16,7 @@ const summary: EventReactionSummary = {
     {
       emoji: '✅',
       count: 2,
-      // Badges carry names only; the private fields arrive once in `members`.
+      // バッジには名前だけが入る。非公開の情報は people に 1 人 1 回だけ入る
       users: [
         {
           discordUserId: '323456789012345678',
@@ -35,58 +35,41 @@ const summary: EventReactionSummary = {
       ],
     },
   ],
-  members: [
+  people: [
     {
       discordUserId: '323456789012345678',
       discordUsername: 'taro',
       discordGlobalName: 'Taro',
-      userId: 'user-1',
-      userName: 'taro-account',
-      displayName: '太郎',
-      email: 'account@example.com',
-      memberId: 'member-1',
-      memberName: '山田 太郎',
-      memberStatus: 'active',
-      displayGrade: 'B2',
-      studentId: 'S001',
-      studentEmail: 'taro@example.edu',
-      emergencyContact: '090-0000-0000',
-      insurance: true,
-      someAllergy: false,
-      allergyDetails: null,
-      skills: ['TypeScript'],
-      interests: ['Robotics'],
-      currentActivities: 'Robot controller',
-      bio: 'Embedded developer',
       discordNickname: 'たろう',
       discordRoles: ['Member', 'Developer'],
       reactions: ['✅', '🍱'],
+      member: {
+        memberId: 'member-1',
+        userId: 'user-1',
+        name: '山田 太郎',
+        displayName: '太郎',
+        accountEmail: 'account@example.com',
+        displayGrade: 'B2',
+        studentId: 'S001',
+        studentEmail: 'taro@example.edu',
+        emergencyContact: '090-0000-0000',
+        insurance: true,
+        someAllergy: false,
+        allergyDetails: null,
+        skills: ['TypeScript'],
+        interests: ['Robotics'],
+        currentActivities: 'Robot controller',
+        bio: 'Embedded developer',
+      },
     },
     {
       discordUserId: '423456789012345678',
       discordUsername: 'hanako',
       discordGlobalName: null,
-      userId: null,
-      userName: null,
-      displayName: null,
-      email: null,
-      memberId: null,
-      memberName: null,
-      memberStatus: null,
-      displayGrade: null,
-      studentId: null,
-      studentEmail: null,
-      emergencyContact: null,
-      insurance: null,
-      someAllergy: null,
-      allergyDetails: null,
-      skills: [],
-      interests: [],
-      currentActivities: null,
-      bio: null,
       discordNickname: null,
       discordRoles: [],
       reactions: ['✅'],
+      member: null,
     },
   ],
 };
@@ -96,7 +79,7 @@ test('formatEventDate formats valid dates and preserves invalid values', () => {
   assert.equal(formatEventDate('not-a-date'), 'not-a-date');
 });
 
-test('buildEventDetailViewModel maps selected event details, reaction users, and personal fields for display', () => {
+test('buildEventDetailViewModel は、イベントの内容と、リアクションした人の一覧を表示用に整える', () => {
   const viewModel = buildEventDetailViewModel(summary);
 
   assert.equal(viewModel.eventTitle, 'イベント通知メッセージ (223456789012345678)');
@@ -106,31 +89,10 @@ test('buildEventDetailViewModel maps selected event details, reaction users, and
     count: 2,
     names: ['山田 太郎', 'hanako'],
   }]);
-  assert.deepEqual(viewModel.membersWithReactions[0], {
-    name: '山田 太郎',
-    registeredName: '山田 太郎',
-    displayName: '太郎',
-    memberStatus: 'active',
-    displayGrade: 'B2',
-    studentId: 'S001',
-    studentEmail: 'taro@example.edu',
-    emergencyContact: '090-0000-0000',
-    insurance: true,
-    someAllergy: false,
-    allergyDetails: null,
-    skills: ['TypeScript'],
-    interests: ['Robotics'],
-    currentActivities: 'Robot controller',
-    bio: 'Embedded developer',
-    memberId: 'member-1',
-    discordUserId: '323456789012345678',
-    discordUsername: 'taro',
-    discordGlobalName: 'Taro',
-    discordNickname: 'たろう',
-    discordRoles: ['Member', 'Developer'],
-    userId: 'user-1',
-    email: 'account@example.com',
-    reactions: ['✅', '🍱'],
-  });
-  assert.equal(viewModel.membersWithReactions[1].name, 'hanako');
+
+  // 在籍者は登録氏名、未登録の人は Discord の名前で並ぶ
+  assert.deepEqual(viewModel.people, [
+    { ...summary.people[0], name: '山田 太郎' },
+    { ...summary.people[1], name: 'hanako' },
+  ]);
 });

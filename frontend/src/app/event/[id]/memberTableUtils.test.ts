@@ -8,15 +8,23 @@ import {
 import {
   buildReactionMembersCsv,
   matchesMemberTableFilter,
-  ReactionMemberRow,
 } from './memberTableUtils';
+import type { ReactionPersonRow } from './detailUtils';
 
-const rows: ReactionMemberRow[] = [
-  {
+const taro: ReactionPersonRow = {
+  name: '山田 太郎',
+  discordUserId: '123456789012345678',
+  discordUsername: 'taro',
+  discordGlobalName: 'Taro Yamada',
+  discordNickname: 'たろう',
+  discordRoles: ['Member', 'Developer'],
+  reactions: ['✅', '🍱'],
+  member: {
+    memberId: 'member-1',
+    userId: 'user-1',
     name: '山田 太郎',
-    registeredName: '山田 太郎',
     displayName: '太郎',
-    memberStatus: 'active',
+    accountEmail: 'account@example.com',
     displayGrade: 'B2',
     studentId: 'S001',
     studentEmail: 'taro@example.edu',
@@ -28,21 +36,23 @@ const rows: ReactionMemberRow[] = [
     interests: ['Robotics'],
     currentActivities: 'Robot controller',
     bio: 'Embedded developer',
-    memberId: 'member-1',
-    discordUserId: '123456789012345678',
-    discordUsername: 'taro',
-    discordGlobalName: 'Taro Yamada',
-    discordNickname: 'たろう',
-    discordRoles: ['Member', 'Developer'],
-    userId: 'user-1',
-    email: 'account@example.com',
-    reactions: ['✅', '🍱'],
   },
-  {
+};
+
+const hanako: ReactionPersonRow = {
+  name: '佐藤 "花子"',
+  discordUserId: '223456789012345678',
+  discordUsername: 'hanako',
+  discordGlobalName: null,
+  discordNickname: null,
+  discordRoles: ['Member'],
+  reactions: ['❌'],
+  member: {
+    memberId: 'member-2',
+    userId: 'user-2',
     name: '佐藤 "花子"',
-    registeredName: '佐藤 "花子"',
     displayName: '花子',
-    memberStatus: 'active',
+    accountEmail: 'hanako-account@example.com',
     displayGrade: 'M1',
     studentId: 'S002',
     studentEmail: 'hanako@example.edu',
@@ -54,24 +64,28 @@ const rows: ReactionMemberRow[] = [
     interests: ['UI'],
     currentActivities: 'Website redesign',
     bio: 'Designer',
-    memberId: 'member-2',
-    discordUserId: '223456789012345678',
-    discordUsername: 'hanako',
-    discordGlobalName: null,
-    discordNickname: null,
-    discordRoles: ['Member'],
-    userId: 'user-2',
-    email: 'hanako-account@example.com',
-    reactions: ['❌'],
   },
-];
+};
+
+const unregistered: ReactionPersonRow = {
+  name: 'jiro',
+  discordUserId: '323456789012345678',
+  discordUsername: 'jiro',
+  discordGlobalName: null,
+  discordNickname: null,
+  discordRoles: [],
+  reactions: ['✅'],
+  member: null,
+};
+
+const rows = [taro, hanako];
 
 test('matchesMemberTableFilter supports text, array, exact, and boolean filters', () => {
   assert.equal(matchesMemberTableFilter(rows[0].name, { operator: 'contains', value: '山田' }), true);
-  assert.equal(matchesMemberTableFilter(rows[0].displayGrade, { operator: 'equals', value: 'b2' }), true);
+  assert.equal(matchesMemberTableFilter(taro.member?.displayGrade, { operator: 'equals', value: 'b2' }), true);
   assert.equal(matchesMemberTableFilter(rows[0].reactions, { operator: 'contains', value: '🍱' }), true);
-  assert.equal(matchesMemberTableFilter(rows[0].insurance, { operator: 'is', value: 'true' }), true);
-  assert.equal(matchesMemberTableFilter(rows[1].insurance, { operator: 'is', value: 'true' }), false);
+  assert.equal(matchesMemberTableFilter(taro.member?.insurance, { operator: 'is', value: 'true' }), true);
+  assert.equal(matchesMemberTableFilter(hanako.member?.insurance, { operator: 'is', value: 'true' }), false);
   assert.equal(matchesMemberTableFilter(null, { operator: 'contains', value: 'x' }), false);
 });
 
@@ -79,20 +93,29 @@ test('buildReactionMembersCsv exports visible reaction members with personal fie
   const csv = buildReactionMembersCsv(rows);
 
   assert.equal(csv.charCodeAt(0), 0xfeff);
-  assert.match(csv, /"名前","公開表示名","部員状態","学年","学籍番号","学生メール"/);
-  assert.match(csv, /"山田 太郎","太郎","active","B2","S001"/);
+  assert.match(csv, /"名前","公開表示名","登録","学年","学籍番号","学生メール"/);
+  assert.match(csv, /"山田 太郎","太郎","在籍","B2","S001"/);
   assert.match(csv, /"TypeScript","Robotics","Robot controller","Embedded developer","たろう","Member Developer"/);
-  assert.match(csv, /"佐藤 ""花子""","花子","active","M1","S002"/);
+  assert.match(csv, /"佐藤 ""花子""","花子","在籍","M1","S002"/);
   assert.match(csv, /"Peanuts","Design","UI","Website redesign","Designer"/);
 });
 
+test('未登録の人も CSV に並び、部員の情報の列は空になる', () => {
+  const [, line] = buildReactionMembersCsv([unregistered]).split('\n');
+  const empty = (count: number) => Array(count).fill('""').join(',');
+
+  assert.equal(
+    line,
+    `"jiro","","未登録",${empty(11)},"","","jiro","323456789012345678","✅","",""`,
+  );
+});
+
 test('buildReactionMembersCsv neutralizes spreadsheet formulas in user-controlled fields', () => {
-  const dangerousRow: ReactionMemberRow = {
-    ...rows[0],
+  const dangerousRow: ReactionPersonRow = {
+    ...taro,
     name: '=HYPERLINK("https://example.invalid","click")',
-    skills: ['  +SUM(1,1)'],
-    bio: '\t@malicious',
     discordNickname: '-2+3',
+    member: { ...taro.member!, skills: ['  +SUM(1,1)'], bio: '\t@malicious' },
   };
 
   const csv = buildReactionMembersCsv([dangerousRow]);
@@ -108,7 +131,7 @@ test('TanStack sorting orders reaction member rows by configured table columns',
   const table = createTable({
     data: rows,
     columns: [
-      { accessorKey: 'displayGrade' },
+      { id: 'displayGrade', accessorFn: person => person.member?.displayGrade },
       { accessorKey: 'name' },
     ],
     state: {
@@ -121,7 +144,7 @@ test('TanStack sorting orders reaction member rows by configured table columns',
   });
 
   assert.deepEqual(
-    table.getRowModel().rows.map(row => row.original.displayGrade),
+    table.getRowModel().rows.map(row => row.original.member?.displayGrade),
     ['M1', 'B2'],
   );
 });
