@@ -76,6 +76,10 @@ export const memberStatusClasses: Record<MemberStatus, string> = {
   withdrawn: 'border-slate-200 bg-slate-100 text-slate-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
 }
 
+// 部員 1 人分のデータを画面側で保存しておくときのキー。
+// このキーを読み直すと、下にぶら下がるデータ（ロールなど）も一緒に読み直される。
+export const adminMemberQueryKey = (memberId: string) => ['admin-member', memberId]
+
 export const formatMemberDate = (value: string | null) => {
   if (!value) return '—'
   const date = new Date(value)

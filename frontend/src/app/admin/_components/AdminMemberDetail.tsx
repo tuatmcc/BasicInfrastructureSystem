@@ -6,9 +6,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { client } from '@/lib/client'
 import AdminMemberHeader from './AdminMemberHeader'
 import AdminMemberEditForm from './AdminMemberEditForm'
+import MemberRoleSection from './MemberRoleSection'
 import MemberStatusBadge from './MemberStatusBadge'
 import {
   MemberApiError,
+  adminMemberQueryKey,
   formatMemberDate,
   memberStatusLabels,
   normalizeRejectionReason,
@@ -31,7 +33,7 @@ export default function AdminMemberDetail({ memberId }: { memberId: string }) {
   const [notice, setNotice] = useState<string | null>(null)
 
   const { data: member, isLoading, error, refetch } = useQuery({
-    queryKey: ['admin-member', memberId],
+    queryKey: adminMemberQueryKey(memberId),
     queryFn: async () => {
       const response = await client.api.v0.member[':id'].$get({ param: { id: memberId } })
       if (response.status !== 200) {
@@ -43,7 +45,7 @@ export default function AdminMemberDetail({ memberId }: { memberId: string }) {
 
   const refreshAfterDecision = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['admin-member', memberId] }),
+      queryClient.invalidateQueries({ queryKey: adminMemberQueryKey(memberId) }),
       queryClient.invalidateQueries({ queryKey: ['admin-members'] }),
     ])
   }
@@ -253,6 +255,8 @@ export default function AdminMemberDetail({ memberId }: { memberId: string }) {
             </div>
           </section>
         )}
+
+        <MemberRoleSection memberId={member.memberId} memberName={member.name} memberStatus={member.memberStatus} />
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="font-bold text-slate-950 dark:text-white">状態変更履歴</h2>

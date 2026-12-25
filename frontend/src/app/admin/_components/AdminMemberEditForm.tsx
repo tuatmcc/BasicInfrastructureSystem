@@ -11,6 +11,7 @@ import {
 } from '../_lib/adminMemberEditUtils'
 import {
   MemberApiError,
+  adminMemberQueryKey,
   readMemberApiError,
   type AdminMemberDetail,
 } from '../_lib/adminMemberUtils'
@@ -115,7 +116,7 @@ export default function AdminMemberEditForm({ member, onFeedback }: AdminMemberE
         message: values.withdrawMember ? '部員情報を更新し、退部状態に変更しました。' : '部員情報を更新しました。',
       })
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['admin-member', member.memberId] }),
+        queryClient.invalidateQueries({ queryKey: adminMemberQueryKey(member.memberId) }),
         queryClient.invalidateQueries({ queryKey: ['admin-members'] }),
         queryClient.invalidateQueries({ queryKey: ['member-directory'] }),
       ])
@@ -136,7 +137,7 @@ export default function AdminMemberEditForm({ member, onFeedback }: AdminMemberE
       })
       if (conflict) {
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['admin-member', member.memberId] }),
+          queryClient.invalidateQueries({ queryKey: adminMemberQueryKey(member.memberId) }),
           queryClient.invalidateQueries({ queryKey: ['admin-members'] }),
         ])
       }
