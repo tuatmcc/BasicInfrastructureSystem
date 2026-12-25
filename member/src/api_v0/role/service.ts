@@ -14,6 +14,10 @@ const setPrivateNoStore = (c: Context<AppContext>) => {
   c.header("Pragma", "no-cache")
 }
 
+// 在籍中の部員に必ず付く基本ロール。承認すると付き、退部すると外れる（どちらもデータベースのトリガーが行う）。
+// 外すと「在籍中なのに名簿も見られない人」ができるので、この API では外せない。利用を止めたいときは退部にする。
+const BASE_ROLE_KEY = "member"
+
 const forbidden = { error: "Forbidden", code: "forbidden" }
 const memberNotFound = { error: "Member not found", code: "member_not_found" }
 
@@ -30,6 +34,9 @@ const loadMemberRoles = async (tx: AppTransaction, memberId: string) => {
     .where(eq(memberRoles.memberId, memberId))
     .orderBy(memberRoles.roleKey)
 
+  // 外せるかどうかは API が決めて伝える。画面は、どれが基本ロールかを知らなくてよい
+  const rolesWithRemovable = roles.map((role) => ({ ...role, removable: role.roleKey !== BASE_ROLE_KEY }))
+
   const history = await tx
     .select({
       roleKey: memberRoleHistory.roleKey,
@@ -41,7 +48,7 @@ const loadMemberRoles = async (tx: AppTransaction, memberId: string) => {
     .where(eq(memberRoleHistory.memberId, memberId))
     .orderBy(desc(memberRoleHistory.occurredAt), desc(memberRoleHistory.historyId))
 
-  return { roles, history }
+  return { roles: rolesWithRemovable, history }
 }
 
 const findMemberStatus = async (tx: AppTransaction, memberId: string) => {
@@ -144,6 +151,9 @@ export const revokeRoleService: RouteHandler<typeof revokeRoleRoute, AppContext>
   }
 
   const { memberId, roleKey } = c.req.valid("param")
+  if (roleKey === BASE_ROLE_KEY) {
+    return c.json({ error: "The base role cannot be removed", code: "base_role" }, 409)
+  }
 
   try {
     const result = await c.get("db").transaction(async (tx) => {

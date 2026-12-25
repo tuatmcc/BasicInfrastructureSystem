@@ -35,6 +35,7 @@ const roleErrorMessages: Record<string, string> = {
   member_not_active: '在籍中でない部員には、ロールを付けられません。',
   unknown_role: '選んだロールは存在しません。ページを読み込み直してください。',
   role_not_held: 'このロールは、すでに外されています。',
+  base_role: 'このロールは在籍中の部員に必ず付くため、外せません。',
   last_role_manager: '最後の管理者は外せません。先に別の部員へ管理者のロールを付けてください。',
 }
 
