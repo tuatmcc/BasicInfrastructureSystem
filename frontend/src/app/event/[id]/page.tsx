@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { cookies } from 'next/headers';
-import { communityClient } from '@/lib/client';
+import { PermissionCertificateError } from '@/lib/permission-certificate';
+import { getServerClients } from '@/lib/server-clients';
 import MemberTable from './MemberTable';
 import { buildEventDetailViewModel, type ReactionPersonRow } from './detailUtils';
 
@@ -10,8 +10,7 @@ interface PageProps {
 
 export default async function EventDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const cookieStore = await cookies();
-  const token = cookieStore.get('app-authorization')?.value;
+  const { communityClient } = await getServerClients();
 
   let eventTitle = 'イベント通知メッセージ';
   let eventContent = '';
@@ -21,13 +20,7 @@ export default async function EventDetailPage({ params }: PageProps) {
   let fetchError: string | null = null;
 
   try {
-    const res = await communityClient.api.v0.message[':id'].reactions.$get({
-      param: { id },
-    }, {
-      headers: {
-        Cookie: `app-authorization=${token || ''}`,
-      },
-    });
+    const res = await communityClient.api.v0.message[':id'].reactions.$get({ param: { id } });
 
     if (res.status === 403) {
       fetchError = '管理者権限がないため、リアクション集計は表示できません。';
@@ -46,7 +39,9 @@ export default async function EventDetailPage({ params }: PageProps) {
     }
   } catch (err) {
     console.error('Error fetching event reactions:', err);
-    fetchError = 'リアクション集計の取得中にサーバーエラーが発生しました。';
+    fetchError = err instanceof PermissionCertificateError
+      ? err.message
+      : 'リアクション集計の取得中にサーバーエラーが発生しました。';
   }
 
   return (

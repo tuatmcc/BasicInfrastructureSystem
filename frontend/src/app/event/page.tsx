@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { cookies } from 'next/headers';
-import { communityClient } from '@/lib/client';
+import { PermissionCertificateError } from '@/lib/permission-certificate';
+import { getServerClients } from '@/lib/server-clients';
 import CreateEventMessageForm from './CreateEventMessageForm';
 import { buildEventDetailHref, getEventMessageTitle } from './eventUtils';
 
@@ -11,8 +11,7 @@ const formatDate = (value: string) => {
 };
 
 export default async function EventPage() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get('app-authorization')?.value;
+  const { communityClient } = await getServerClients();
   let messages: Array<{
     id: string;
     channelId: string;
@@ -23,11 +22,7 @@ export default async function EventPage() {
   let error: string | null = null;
 
   try {
-    const res = await communityClient.api.v0.message.$get({}, {
-      headers: {
-        Cookie: `app-authorization=${token || ''}`,
-      },
-    });
+    const res = await communityClient.api.v0.message.$get();
 
     const status = res.status as number;
     if (status === 403) {
@@ -39,7 +34,9 @@ export default async function EventPage() {
     }
   } catch (err) {
     console.error('Error fetching event messages:', err);
-    error = 'イベント通知一覧の取得中にサーバーエラーが発生しました。';
+    error = err instanceof PermissionCertificateError
+      ? err.message
+      : 'イベント通知一覧の取得中にサーバーエラーが発生しました。';
   }
 
   return (

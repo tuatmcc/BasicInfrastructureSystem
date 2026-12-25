@@ -65,12 +65,15 @@ const loadAppUser = async (
       .from(appAccounts)
       .where(eq(appAccounts.userId, subject.id));
 
-    if (!account) return null;
+    // ログインしたばかりの人には、まだ行がない。member を最初に使ったときに作る。
+    if (!account) {
+      await db.insert(appAccounts).values({ userId: subject.id }).onConflictDoNothing();
+    }
 
     return {
       id: subject.id,
       name: subject.name,
-      memberId: account.memberId,
+      memberId: account?.memberId ?? null,
       permissions: await findPermissions(db, subject.id),
     };
   });

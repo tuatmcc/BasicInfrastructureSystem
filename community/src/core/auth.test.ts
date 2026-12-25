@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sign } from 'hono/jwt';
+import { session, user } from '../../../share/drizzle/schema';
 import { authMiddleware, type appUser } from './auth';
 
 test('auth middleware reloads the application user and does not turn downstream failures into 401 responses', async () => {
@@ -9,24 +10,18 @@ test('auth middleware reloads the application user and does not turn downstream 
   let capturedUser: appUser | undefined;
   let capturedIdentity: unknown;
 
-  // ミドルウェアは、認証ストアに「誰か」を、ドメインに「どの部員か」と「何ができるか」を聞く。
-  // 認証ストアとドメインをまたいで結合はしない。
-  let selectCall = 0;
+  // ミドルウェアが読むのは、ログインの表だけ。部員かどうかや権限は調べない。
+  const queriedTables: unknown[] = [];
   const transaction = {
     select: () => {
-      selectCall += 1;
-      const rows = selectCall === 1
-        ? [{ id: 'user-1', name: 'Test User' }]
-        : [{ memberId: null }];
-      const limit = async () => rows;
-      const where = () => Object.assign(limit(), { limit });
-      const leftJoin = () => ({ leftJoin, where });
-      return { from: () => ({ innerJoin: () => ({ where }), leftJoin, where }) };
+      const where = () => ({ limit: async () => [{ id: 'user-1', name: 'Test User' }] });
+      return {
+        from: (table: unknown) => {
+          queriedTables.push(table);
+          return { innerJoin: (joined: unknown) => { queriedTables.push(joined); return { where }; }, where };
+        },
+      };
     },
-    // 権限の検索（findPermissions）。部員の行がないので、権限は 1 つも返らない。
-    selectDistinct: () => ({
-      from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: async () => [] }) }) }),
-    }),
   };
   const db = {
     transaction: (operation: (tx: unknown) => Promise<unknown>) => operation(transaction),
@@ -63,10 +58,10 @@ test('auth middleware reloads the application user and does not turn downstream 
   assert.deepEqual(capturedUser, {
     id: 'user-1',
     name: 'Test User',
-    memberId: null,
-    // No member row, so no role, so nothing granted.
+    // 権限の証明書を確かめるまでは空
     permissions: [],
   });
+  assert.deepEqual(queriedTables, [user, session]);
   assert.deepEqual(capturedIdentity, {
     userId: 'user-1',
   });
@@ -128,21 +123,9 @@ test('the development bypass cannot be reached from a deployed hostname', async 
 
 test('the development bypass still applies to a local request', async () => {
   let capturedDevUser: appUser | undefined;
-  let selectCall = 0;
   const transaction = {
-    select: () => {
-      selectCall += 1;
-      const rows = selectCall === 1
-        ? [{ id: 'user-1', name: 'Local Dev' }]
-        : [{ memberId: null }];
-      const limit = async () => rows;
-      const where = () => Object.assign(limit(), { limit });
-      const leftJoin = () => ({ leftJoin, where });
-      return { from: () => ({ innerJoin: () => ({ where }), leftJoin, where }) };
-    },
-    // 権限の検索（findPermissions）。部員の行がないので、権限は 1 つも返らない。
-    selectDistinct: () => ({
-      from: () => ({ innerJoin: () => ({ innerJoin: () => ({ where: async () => [] }) }) }),
+    select: () => ({
+      from: () => ({ where: () => ({ limit: async () => [{ id: 'user-1', name: 'Local Dev' }] }) }),
     }),
   };
   const db = {

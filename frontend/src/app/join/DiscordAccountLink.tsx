@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { authClient } from '@/lib/auth'
-import { communityClient } from '@/lib/client'
+import { communitySelfClient } from '@/lib/client'
 
 type DiscordAccountLinkProps = {
   onVerified: () => void
@@ -47,7 +47,7 @@ export default function DiscordAccountLink({ onVerified }: DiscordAccountLinkPro
     setIsVerifying(true)
     setError(null)
     try {
-      const response = await communityClient.api.v0.user.me.identities.discord.verify.$post()
+      const response = await communitySelfClient.api.v0.user.me.identities.discord.verify.$post()
       if (!response.ok) {
         const body = await response.json()
         throw new Error('message' in body ? body.message : `Discord確認に失敗しました: ${response.status}`)

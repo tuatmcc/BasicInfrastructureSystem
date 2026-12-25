@@ -1,36 +1,39 @@
 import { hc } from 'hono/client'
 import type { App as MemberApp } from '@backend/index'
 import type { App as CommunityApp } from '@community/index'
+import { requestCertificateHeaders } from './permission-certificate'
 
+type Headers = Record<string, string>
 
-const getHeaders = async () => {
-  const headers: Record<string, string> = {}
-  
-  // クッキーから 'app-authorization' (独自JWT) を取得する
-  // 注: HttpOnly クッキーを JS から直接取得することはできません。
-  // そのため、ここではブラウザのクッキー送信機能に任せるか、
-  // あるいはサーバーサイドでのリクエストの場合はクッキーをヘッダーに移し替える必要があります。
-  
-  // しかし、Hono Client (hc) をブラウザで使用している場合、
-  // fetch のデフォルト挙動（credentials: 'include'）により、
-  // Cookie は自動的に送信されます。
-  
-  return headers
-}
+// ブラウザでは、ログイン用の Cookie を自動で付けて送る
+const fetchWithCookie = (url: string | URL | Request, options?: RequestInit) =>
+  fetch(url, { ...options, credentials: 'include' })
 
-export const getMemberClient = (baseUrl?: string) => {
-  return hc<MemberApp>(baseUrl || process.env.NEXT_PUBLIC_MEMBER_API_URL || 'http://localhost:8788', {
-    headers: getHeaders,
-    fetch: (url: string | URL | Request, options?: RequestInit) => fetch(url, { ...options, credentials: 'include' }) // Cookieを送信するために追加
+export const createMemberClient = (headers: Headers = {}) =>
+  hc<MemberApp>(process.env.NEXT_PUBLIC_MEMBER_API_URL || 'http://localhost:8788', {
+    headers,
+    fetch: fetchWithCookie,
   })
-}
 
-export const getCommunityClient = (baseUrl?: string) => {
-  return hc<CommunityApp>(baseUrl || process.env.NEXT_PUBLIC_COMMUNITY_API_URL || 'http://localhost:8787', {
-    headers: getHeaders,
-    fetch: (url: string | URL | Request, options?: RequestInit) => fetch(url, { ...options, credentials: 'include' }) // Cookieを送信するために追加
+export type MemberClient = ReturnType<typeof createMemberClient>
+
+// community の、権限の要る API を呼ぶ。
+// member と community は通信しないので、画面が member から権限の証明書をもらって渡す。
+// 証明書は 1 回しか使えないので、リクエストのたびにもらう（docs/aidlc/components.md 2.4）。
+export const createCommunityClient = (memberClient: MemberClient, headers: Headers = {}) =>
+  hc<CommunityApp>(process.env.NEXT_PUBLIC_COMMUNITY_API_URL || 'http://localhost:8787', {
+    headers: async () => ({ ...headers, ...await requestCertificateHeaders(memberClient) }),
+    fetch: fetchWithCookie,
   })
-}
 
-export const client = getMemberClient()
-export const communityClient = getCommunityClient()
+// community の、本人のことだけを扱う API（/api/v0/user/me）を呼ぶ。
+// 権限が要らないので証明書を付けない。member が落ちていても使える。
+export const createCommunitySelfClient = () =>
+  hc<CommunityApp>(process.env.NEXT_PUBLIC_COMMUNITY_API_URL || 'http://localhost:8787', {
+    fetch: fetchWithCookie,
+  })
+
+// ブラウザで使うもの。サーバーで動くページでは server-clients.ts を使う。
+export const client = createMemberClient()
+export const communityClient = createCommunityClient(client)
+export const communitySelfClient = createCommunitySelfClient()
