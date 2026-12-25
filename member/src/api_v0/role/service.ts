@@ -14,11 +14,11 @@ const setPrivateNoStore = (c: Context<AppContext>) => {
   c.header("Pragma", "no-cache")
 }
 
-const forbidden = { error: "Forbidden", code: "forbidden" }
 // 在籍中の部員に必ず付く基本ロール。承認すると付き、退部すると外れる（どちらもデータベースのトリガーが行う）。
 // 外すと「在籍中なのに名簿も見られない人」ができるので、この API では外せない。利用を止めたいときは退部にする。
 const BASE_ROLE_KEY = "member"
 
+const forbidden = { error: "Forbidden", code: "forbidden" }
 const memberNotFound = { error: "Member not found", code: "member_not_found" }
 
 // 部員が今持っているロールと、その部員のロールの変更履歴（新しい順）
