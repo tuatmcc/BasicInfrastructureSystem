@@ -33,15 +33,19 @@ const HeldRoleList = ({ roles, disabled, onRevoke }: {
             <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">{role.displayName}</p>
             <p className="text-xs text-slate-500 dark:text-zinc-400">{formatMemberDate(role.grantedAt)} から</p>
           </div>
-          <button
-            type="button"
-            onClick={() => onRevoke(role)}
-            disabled={disabled}
-            aria-label={`「${role.displayName}」を外す`}
-            className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/30"
-          >
-            外す
-          </button>
+          {role.removable ? (
+            <button
+              type="button"
+              onClick={() => onRevoke(role)}
+              disabled={disabled}
+              aria-label={`「${role.displayName}」を外す`}
+              className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/30"
+            >
+              外す
+            </button>
+          ) : (
+            <span className="text-xs text-slate-500 dark:text-zinc-400">在籍中は外せません</span>
+          )}
         </li>
       ))}
     </ul>

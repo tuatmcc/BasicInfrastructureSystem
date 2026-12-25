@@ -9,7 +9,7 @@ const allRoles = [
 ]
 
 test('付ける候補には、まだ持っていないロールだけが出る', () => {
-  const roles = [{ roleKey: 'member', displayName: '部員', grantedAt: '2026-12-01T00:00:00Z' }]
+  const roles = [{ roleKey: 'member', displayName: '部員', grantedAt: '2026-12-01T00:00:00Z', removable: false }]
   const candidates = (held: typeof roles) =>
     toMemberRoleView(allRoles, { roles: held, history: [] }).grantableRoles.map((role) => role.roleKey)
   assert.deepEqual(candidates(roles), ['admin'])

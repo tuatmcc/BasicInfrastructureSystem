@@ -151,3 +151,31 @@ test('付けられない相手や存在しないロールは、理由つきで�
     await client.close()
   }
 })
+
+test('基本ロールは外せず、外せないことが応答でわかる', async () => {
+  const client = await setUp()
+  try {
+    // 承認しただけの部員が持つロール＝データベースが付けた基本ロール。
+    // ロールのキーを直接書かずにここから取るので、migration と API の食い違いにも気づける
+    const params = { memberId: secondMember }
+    const before = await call(client, getMemberRolesService as never, firstAdmin, { params })
+    assert.equal(before.body.roles.length, 1)
+    const [baseRole] = before.body.roles
+    assert.equal(baseRole.removable, false)
+
+    const refused = await call(client, revokeRoleService as never, firstAdmin, {
+      params: { ...params, roleKey: baseRole.roleKey },
+    })
+    assert.equal(refused.status, 409)
+    assert.equal(refused.body.code, 'base_role')
+
+    const after = await call(client, getMemberRolesService as never, firstAdmin, { params })
+    assert.deepEqual(after.body, before.body, 'ロールも履歴も変わらない')
+
+    const granted = await call(client, grantRoleService as never, firstAdmin, { params, body: { roleKey: 'admin' } })
+    const admin = granted.body.roles.find((role: { roleKey: string }) => role.roleKey === 'admin')
+    assert.equal(admin.removable, true, '基本ロール以外は外せる')
+  } finally {
+    await client.close()
+  }
+})

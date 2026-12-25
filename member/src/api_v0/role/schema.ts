@@ -19,6 +19,7 @@ export const MemberRoleSchema = z.object({
   roleKey: z.string(),
   displayName: z.string(),
   grantedAt: z.string(),
+  removable: z.boolean().openapi({ description: "外せるロールか。基本ロールは外せないので false" }),
 }).openapi("MemberRole")
 
 // ロールの変更履歴（FR-5.3）
@@ -90,6 +91,6 @@ export const revokeRoleRoute = createRoute({
     200: { description: "外した後のロールと変更履歴", content: { "application/json": { schema: MemberRolesResponseSchema } } },
     403: { description: "権限がありません", content: { "application/json": { schema: ErrorSchema } } },
     404: { description: "部員がそのロールを持っていません", content: { "application/json": { schema: ErrorSchema } } },
-    409: { description: "最後の管理者は外せません", content: { "application/json": { schema: ErrorSchema } } },
+    409: { description: "基本ロールと、最後の管理者は外せません", content: { "application/json": { schema: ErrorSchema } } },
   },
 })
