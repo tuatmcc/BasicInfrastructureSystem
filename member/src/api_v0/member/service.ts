@@ -20,6 +20,7 @@ import {
   user,
 } from '../../../../share/drizzle/schema'
 import type { AppContext } from '../../core/types'
+import { conflictFromDatabase } from '../../core/database-errors'
 import type { AppTransaction, RlsDatabase } from '../../core/db'
 import {
   approveMemberRoute,
@@ -202,21 +203,6 @@ const normalizeApplication = (input: {
   allergyDetails: input.someAllergy ? input.allergyDetails?.trim() || null : null,
 })
 
-export const conflictForUniqueMemberField = (error: unknown) => {
-  let databaseError = error as { code?: string; constraint?: string; cause?: unknown }
-  for (let depth = 0; depth < 4 && !databaseError.code && databaseError.cause; depth += 1) {
-    databaseError = databaseError.cause as { code?: string; constraint?: string; cause?: unknown }
-  }
-  if (databaseError.code !== '23505') return null
-  if (databaseError.constraint === 'members_student_id_unique') {
-    return { error: 'Student ID is already registered', code: 'student_id_conflict' }
-  }
-  if (databaseError.constraint === 'members_student_email_unique') {
-    return { error: 'Student email is already registered', code: 'student_email_conflict' }
-  }
-  return { error: 'Application conflicts with an existing record', code: 'application_conflict' }
-}
-
 // Every write to a member row does the same thing: update only while the row is
 // still in the status and version the caller saw, and treat anything else as a
 // conflict. Keeping that in one place means a caller only states what it is
@@ -381,8 +367,8 @@ export const joinMemberService: RouteHandler<typeof joinMemberRoute, AppContext>
     if (error instanceof MemberVersionConflictError || error instanceof MemberLinkConflictError) {
       return c.json({ error: 'Application version conflict', code: 'version_conflict' }, 409)
     }
-    const uniqueConflict = conflictForUniqueMemberField(error)
-    if (uniqueConflict) return c.json(uniqueConflict, 409)
+    const conflict = conflictFromDatabase(error)
+    if (conflict) return c.json(conflict, 409)
     throw error
   }
 }
@@ -519,8 +505,8 @@ export const updateMemberService: RouteHandler<typeof updateMemberRoute, AppCont
         currentVersion: latest?.applicationVersion,
       }, 409)
     }
-    const uniqueConflict = conflictForUniqueMemberField(error)
-    if (uniqueConflict) return c.json(uniqueConflict, 409)
+    const conflict = conflictFromDatabase(error)
+    if (conflict) return c.json(conflict, 409)
     throw error
   }
 }
@@ -926,8 +912,8 @@ export const updateAdminMemberService: RouteHandler<typeof updateAdminMemberRout
         currentVersion: latest?.applicationVersion,
       }, 409)
     }
-    const uniqueConflict = conflictForUniqueMemberField(error)
-    if (uniqueConflict) return c.json(uniqueConflict, 409)
+    const conflict = conflictFromDatabase(error)
+    if (conflict) return c.json(conflict, 409)
     throw error
   }
 

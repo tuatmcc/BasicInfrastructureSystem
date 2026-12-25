@@ -10,7 +10,6 @@ import { errorHandler } from '../../core/error'
 import { AdminUpdateMemberSchema, JoinMemberSchema, RejectApplicationSchema, UpdateMemberSchema } from './schema'
 import {
   createApproveMemberService,
-  conflictForUniqueMemberField,
   getDirectoryService,
   getMemberService,
   joinMemberService,
@@ -720,21 +719,6 @@ test('initial public display name follows guild nickname, provider display name,
   assert.equal(chooseInitialDisplayName(evidence), 'Guild Nickname')
   assert.equal(chooseInitialDisplayName({ ...evidence, nickname: ' ' }), 'Provider Name')
   assert.equal(chooseInitialDisplayName({ ...evidence, nickname: null, providerDisplayName: null }), 'username')
-})
-
-test('wrapped Postgres unique violations map to field-specific API conflicts', () => {
-  assert.deepEqual(conflictForUniqueMemberField({
-    cause: { code: '23505', constraint: 'members_student_id_unique' },
-  }), {
-    error: 'Student ID is already registered',
-    code: 'student_id_conflict',
-  })
-  assert.deepEqual(conflictForUniqueMemberField({
-    cause: { cause: { code: '23505', constraint: 'members_student_email_unique' } },
-  }), {
-    error: 'Student email is already registered',
-    code: 'student_email_conflict',
-  })
 })
 
 test('internal errors are logged without exposing details to API clients', async () => {
