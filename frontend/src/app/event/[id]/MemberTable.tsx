@@ -15,15 +15,14 @@ import {
 import {
   buildReactionMembersCsv,
   matchesMemberTableFilter,
-  ReactionMemberRow,
+  registrationLabel,
 } from './memberTableUtils';
+import type { ReactionPersonRow } from './detailUtils';
 import ReactionMemberProfile from './ReactionMemberProfile';
-
-export type { ReactionMemberRow } from './memberTableUtils';
 
 type MemberTableProps = {
   eventTitle: string;
-  data: ReactionMemberRow[];
+  data: ReactionPersonRow[];
 };
 
 type ActiveFilter = {
@@ -35,10 +34,13 @@ type ActiveFilter = {
   valueLabel: string;
 };
 
-const customFilterFn: FilterFn<ReactionMemberRow> = (row, columnId, filterValue: { operator: 'contains' | 'equals' | 'is', value: string }) => {
+const customFilterFn: FilterFn<ReactionPersonRow> = (row, columnId, filterValue: { operator: 'contains' | 'equals' | 'is', value: string }) => {
   const rowValue = row.getValue(columnId);
   return matchesMemberTableFilter(rowValue, filterValue);
 };
+
+// 「はい・いいえ」で絞り込む列の選択肢。列ごとの言葉があれば booleanLabels で置き換える
+const defaultBooleanLabels = { true: 'はい', false: 'いいえ' };
 
 export default function MemberTable({ eventTitle, data }: MemberTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -61,6 +63,7 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
 
   const filterableColumns = useMemo(() => [
     { id: 'name', label: '名前', operators: [{ value: 'contains', label: 'を含む' }, { value: 'equals', label: 'と一致する' }], type: 'text' },
+    { id: 'registration', label: '登録', operators: [{ value: 'is', label: 'が' }], type: 'boolean', booleanLabels: { true: registrationLabel(true), false: registrationLabel(false) } },
     { id: 'displayGrade', label: '学年', operators: [{ value: 'contains', label: 'を含む' }, { value: 'equals', label: 'と一致する' }], type: 'text' },
     { id: 'studentId', label: '学籍番号', operators: [{ value: 'contains', label: 'を含む' }, { value: 'equals', label: 'と一致する' }], type: 'text' },
     { id: 'studentEmail', label: 'メール', operators: [{ value: 'contains', label: 'を含む' }, { value: 'equals', label: 'と一致する' }], type: 'text' },
@@ -74,6 +77,8 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
     () => filterableColumns.find(column => column.id === selectedColumnId) || filterableColumns[0],
     [filterableColumns, selectedColumnId]
   );
+
+  const booleanLabels = currentColumnMeta.booleanLabels ?? defaultBooleanLabels;
 
   const handleColumnChange = (columnId: string) => {
     setSelectedColumnId(columnId);
@@ -89,7 +94,7 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
 
     const operator = column.operators.find(item => item.value === selectedOperator);
     const valueLabel = column.type === 'boolean'
-      ? filterValue === 'true' ? 'はい' : 'いいえ'
+      ? (column.booleanLabels ?? defaultBooleanLabels)[filterValue === 'true' ? 'true' : 'false']
       : filterValue;
 
     setActiveFilters([
@@ -117,7 +122,7 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
     }))
   ), [activeFilters]);
 
-  const columns = useMemo<ColumnDef<ReactionMemberRow>[]>(() => [
+  const columns = useMemo<ColumnDef<ReactionPersonRow>[]>(() => [
     {
       accessorKey: 'name',
       header: '名前',
@@ -136,19 +141,32 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
       filterFn: customFilterFn,
     },
     {
-      accessorKey: 'displayGrade',
+      id: 'registration',
+      accessorFn: person => person.member !== null,
+      header: '登録',
+      filterFn: customFilterFn,
+      cell: info => {
+        const isRegistered = info.getValue() as boolean;
+        return <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${isRegistered ? 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'}`}>{registrationLabel(isRegistered)}</span>;
+      },
+    },
+    {
+      id: 'displayGrade',
+      accessorFn: person => person.member?.displayGrade ?? null,
       header: '学年',
       cell: info => (info.getValue() as string | null) || '-',
       filterFn: customFilterFn,
     },
     {
-      accessorKey: 'studentId',
+      id: 'studentId',
+      accessorFn: person => person.member?.studentId ?? null,
       header: '学籍番号',
       cell: info => (info.getValue() as string | null) || '-',
       filterFn: customFilterFn,
     },
     {
-      accessorKey: 'studentEmail',
+      id: 'studentEmail',
+      accessorFn: person => person.member?.studentEmail ?? null,
       header: '学生メール',
       cell: info => <span className="text-xs text-slate-500 dark:text-zinc-400">{(info.getValue() as string | null) || '-'}</span>,
       filterFn: customFilterFn,
@@ -160,7 +178,8 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
       filterFn: customFilterFn,
     },
     {
-      accessorKey: 'insurance',
+      id: 'insurance',
+      accessorFn: person => person.member?.insurance ?? null,
       header: '保険',
       filterFn: customFilterFn,
       cell: info => {
@@ -170,7 +189,8 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
       },
     },
     {
-      accessorKey: 'someAllergy',
+      id: 'someAllergy',
+      accessorFn: person => person.member?.someAllergy ?? null,
       header: 'アレルギー',
       filterFn: customFilterFn,
       cell: info => {
@@ -254,7 +274,7 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
         </button>
         <button
           type="button"
-          onClick={() => setCollapsedProfileIds(new Set(data.map(member => member.discordUserId)))}
+          onClick={() => setCollapsedProfileIds(new Set(data.map(person => person.discordUserId)))}
           className="px-3 py-2 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
         >
           すべて折りたたむ
@@ -308,8 +328,8 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
                       onChange={event => setFilterValue(event.target.value)}
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-md text-xs"
                     >
-                      <option value="true">はい</option>
-                      <option value="false">いいえ</option>
+                      <option value="true">{booleanLabels.true}</option>
+                      <option value="false">{booleanLabels.false}</option>
                     </select>
                   ) : (
                     <input
@@ -393,7 +413,7 @@ export default function MemberTable({ eventTitle, data }: MemberTableProps) {
                 {!collapsedProfileIds.has(row.original.discordUserId) && (
                   <tr className="border-b border-slate-200 dark:border-zinc-800">
                     <td colSpan={columns.length} className="p-3">
-                      <ReactionMemberProfile member={row.original} />
+                      <ReactionMemberProfile person={row.original} />
                     </td>
                   </tr>
                 )}

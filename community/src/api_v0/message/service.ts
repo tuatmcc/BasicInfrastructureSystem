@@ -8,22 +8,10 @@ import {
     getMessageRoute,
     listMessagesRoute
 } from "./schema"
-import {
-    appAccounts,
-    communityIdentities,
-    communityMemberships,
-    eventMessages,
-    grades,
-    memberDirectoryProfiles,
-    members,
-    user as authUsers,
-} from "../../../../share/drizzle/schema"
-import { and, desc, eq, inArray } from "drizzle-orm"
-import {
-    buildMessageReactionSummary,
-    collectDiscordUserIds,
-    LinkedReactionUser
-} from "./reactions"
+import { eventMessages } from "../../../../share/drizzle/schema"
+import { desc, eq } from "drizzle-orm"
+import { findLinkedPeople } from "./linked-people"
+import { buildMessageReactionSummary, collectDiscordUserIds } from "./reactions"
 
 // ***** message *****
 // イベント通知メッセージ送信のビジネスロジック
@@ -141,79 +129,24 @@ export const getMessageReactionsService: RouteHandler<typeof getMessageReactions
             }))
         );
 
-        const discordUserIds = collectDiscordUserIds(reactionUsersByEmoji);
-
-        // Everything the domain knows about the members who reacted. The
-        // authentication subject is already recorded on the identity row, so
-        // this query stays inside the domain schema.
-        const domainRows = discordUserIds.length > 0
-            ? await db.transaction((tx) => tx
-                .select({
-                    discordUserId: communityIdentities.providerAccountId,
-                    userId: communityIdentities.userId,
-                    memberId: appAccounts.memberId,
-                    memberName: members.name,
-                    memberStatus: members.memberStatus,
-                    displayName: memberDirectoryProfiles.displayName,
-                    displayGrade: grades.displayGrade,
-                    studentId: members.studentId,
-                    studentEmail: members.studentEmail,
-                    emergencyContact: members.emergencyContact,
-                    insurance: members.insurance,
-                    someAllergy: members.someAllergy,
-                    allergyDetails: members.allergyDetails,
-                    skills: memberDirectoryProfiles.skills,
-                    interests: memberDirectoryProfiles.interests,
-                    currentActivities: memberDirectoryProfiles.currentActivities,
-                    bio: memberDirectoryProfiles.bio,
-                    discordNickname: communityMemberships.nickname,
-                    discordRoles: communityMemberships.roleNames,
-                })
-                .from(communityIdentities)
-                .leftJoin(appAccounts, eq(communityIdentities.userId, appAccounts.userId))
-                .leftJoin(members, eq(appAccounts.memberId, members.memberId))
-                .leftJoin(grades, eq(members.grade, grades.id))
-                .leftJoin(memberDirectoryProfiles, eq(members.memberId, memberDirectoryProfiles.memberId))
-                .leftJoin(communityMemberships, and(
-                    eq(communityMemberships.identityId, communityIdentities.identityId),
-                    eq(communityMemberships.communityId, c.env.DISCORD_GUILD_ID),
-                ))
-                .where(and(
-                    eq(communityIdentities.provider, "discord"),
-                    inArray(communityIdentities.providerAccountId, discordUserIds),
-                )))
-            : [];
-
-        // The account name and email belong to the authentication store. This is
-        // a separate query rather than a join, so it becomes a remote call if
-        // that store moves to its own database.
-        const subjectIds = domainRows.map((row) => row.userId);
-        const subjects = subjectIds.length > 0
-            ? await db.transaction((tx) => tx
-                .select({ id: authUsers.id, name: authUsers.name, email: authUsers.email })
-                .from(authUsers)
-                .where(inArray(authUsers.id, subjectIds)))
-            : [];
-        const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
-
-        const linkedUsers: LinkedReactionUser[] = domainRows.map((row) => ({
-            ...row,
-            userName: subjectById.get(row.userId)?.name ?? "",
-            email: subjectById.get(row.userId)?.email ?? "",
-        }));
+        const linkedPeople = await findLinkedPeople(
+            db,
+            collectDiscordUserIds(reactionUsersByEmoji),
+            c.env.DISCORD_GUILD_ID,
+        );
 
         const summary = buildMessageReactionSummary(
             eventMessage,
             discordMessage,
             reactionUsersByEmoji,
-            linkedUsers,
+            linkedPeople,
         );
 
         c.header("Cache-Control", "private, no-store");
         return c.json({
             eventMessage: summary.eventMessage,
             reactions: summary.reactions,
-            members: summary.members,
+            people: summary.people,
         }, 200);
     } catch (error) {
         if (error instanceof CommunityProviderError) {

@@ -1,29 +1,7 @@
-export type ReactionMemberRow = {
-  name: string;
-  registeredName: string | null;
-  displayName: string | null;
-  memberStatus: 'pending' | 'active' | 'rejected' | 'withdrawn' | null;
-  displayGrade: string | null;
-  studentId: string | null;
-  studentEmail: string | null;
-  emergencyContact: string | null;
-  insurance: boolean | null;
-  someAllergy: boolean | null;
-  allergyDetails: string | null;
-  skills: string[];
-  interests: string[];
-  currentActivities: string | null;
-  bio: string | null;
-  memberId: string | null;
-  discordUserId: string;
-  discordUsername: string;
-  discordGlobalName: string | null;
-  discordNickname: string | null;
-  discordRoles: string[];
-  userId: string | null;
-  email: string | null;
-  reactions: string[];
-};
+import type { ReactionPersonRow } from './detailUtils';
+
+// 在籍中の部員か、それ以外（申請中・却下・退部・未申請）かの表示。画面と CSV で同じ言葉を使う
+export const registrationLabel = (isRegistered: boolean) => isRegistered ? '在籍' : '未登録';
 
 export type MemberTableFilterOperator = 'contains' | 'equals' | 'is';
 
@@ -74,11 +52,11 @@ const csvEscape = (value: unknown) => {
   return `"${safe.replace(/"/g, '""')}"`;
 };
 
-export const buildReactionMembersCsv = (rows: ReactionMemberRow[]) => {
+export const buildReactionMembersCsv = (rows: ReactionPersonRow[]) => {
   const headers = [
     '名前',
     '公開表示名',
-    '部員状態',
+    '登録',
     '学年',
     '学籍番号',
     '学生メール',
@@ -101,28 +79,30 @@ export const buildReactionMembersCsv = (rows: ReactionMemberRow[]) => {
 
   const csvRows = [headers.map(csvEscape).join(',')];
   rows.forEach((row) => {
+    // 未登録の人は member が null なので、部員の情報の列はすべて空になる
+    const { member } = row;
     csvRows.push([
       row.name,
-      row.displayName,
-      row.memberStatus,
-      row.displayGrade,
-      row.studentId,
-      row.studentEmail,
-      row.emergencyContact,
-      row.insurance === null ? '' : row.insurance ? '加入' : '未加入',
-      row.someAllergy === null ? '' : row.someAllergy ? 'あり' : 'なし',
-      row.allergyDetails,
-      row.skills.join(' '),
-      row.interests.join(' '),
-      row.currentActivities,
-      row.bio,
+      member?.displayName,
+      registrationLabel(member !== null),
+      member?.displayGrade,
+      member?.studentId,
+      member?.studentEmail,
+      member?.emergencyContact,
+      member && (member.insurance ? '加入' : '未加入'),
+      member && (member.someAllergy ? 'あり' : 'なし'),
+      member?.allergyDetails,
+      member?.skills.join(' '),
+      member?.interests.join(' '),
+      member?.currentActivities,
+      member?.bio,
       row.discordNickname,
       row.discordRoles.join(' '),
       row.discordGlobalName || row.discordUsername,
       row.discordUserId,
       row.reactions.join(' '),
-      row.memberId,
-      row.userId,
+      member?.memberId,
+      member?.userId,
     ].map(csvEscape).join(','));
   });
 

@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { communityClient } from '@/lib/client';
-import MemberTable, { ReactionMemberRow } from './MemberTable';
-import { buildEventDetailViewModel } from './detailUtils';
+import MemberTable from './MemberTable';
+import { buildEventDetailViewModel, type ReactionPersonRow } from './detailUtils';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -17,7 +17,7 @@ export default async function EventDetailPage({ params }: PageProps) {
   let eventContent = '';
   let eventDate = '';
   let reactionBadges: Array<{ emoji: string; count: number; names: string[] }> = [];
-  let membersWithReactions: ReactionMemberRow[] = [];
+  let people: ReactionPersonRow[] = [];
   let fetchError: string | null = null;
 
   try {
@@ -42,7 +42,7 @@ export default async function EventDetailPage({ params }: PageProps) {
       eventContent = viewModel.eventContent;
       eventDate = viewModel.eventDate;
       reactionBadges = viewModel.reactionBadges;
-      membersWithReactions = viewModel.membersWithReactions;
+      people = viewModel.people;
     }
   } catch (err) {
     console.error('Error fetching event reactions:', err);
@@ -124,7 +124,7 @@ export default async function EventDetailPage({ params }: PageProps) {
                 </section>
 
                 <section className="pt-2">
-                  <MemberTable eventTitle={eventTitle} data={membersWithReactions} />
+                  <MemberTable eventTitle={eventTitle} data={people} />
                 </section>
               </>
             )}

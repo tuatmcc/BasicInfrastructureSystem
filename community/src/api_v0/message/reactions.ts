@@ -1,5 +1,4 @@
 import type { CommunityMessage, CommunityReactionUser } from "../../lib/community/type";
-import type { MemberStatus } from "../../../../share/drizzle/schema";
 
 export type EventMessageRecord = {
     id: string;
@@ -11,28 +10,32 @@ export type EventMessageRecord = {
     updatedAt: string;
 };
 
-export type LinkedReactionUser = {
-    discordUserId: string;
+// 在籍中の部員だけが持つ情報。非公開の情報（学籍番号・緊急連絡先など）を含む
+export type ActiveMember = {
+    memberId: string;
     userId: string;
-    userName: string;
-    email: string;
-    memberId: string | null;
-    memberName: string | null;
-    memberStatus: MemberStatus | null;
+    name: string;
     displayName: string | null;
+    accountEmail: string | null;
     displayGrade: string | null;
-    studentId: string | null;
-    studentEmail: string | null;
-    emergencyContact: string | null;
-    insurance: boolean | null;
-    someAllergy: boolean | null;
+    studentId: string;
+    studentEmail: string;
+    emergencyContact: string;
+    insurance: boolean;
+    someAllergy: boolean;
     allergyDetails: string | null;
-    skills: string[] | null;
-    interests: string[] | null;
+    skills: string[];
+    interests: string[];
     currentActivities: string | null;
     bio: string | null;
+};
+
+// Discord アカウントが、このシステムにつながっている人
+export type LinkedPerson = {
+    discordUserId: string;
     discordNickname: string | null;
-    discordRoles: string[] | null;
+    discordRoles: string[];
+    member: ActiveMember | null;
 };
 
 export type ReactionUsersByEmoji = {
@@ -41,9 +44,8 @@ export type ReactionUsersByEmoji = {
     users: CommunityReactionUser[];
 };
 
-// What a reaction badge renders. The full record — including the private
-// member fields — is returned once per member in `members`, so it is not
-// repeated here for every emoji the same member reacted with.
+// リアクションのバッジに出す名前。非公開の情報は people に 1 人 1 回だけ入れ、
+// リアクションの数だけ繰り返さない。
 export type ReactionParticipant = {
     discordUserId: string;
     discordUsername: string;
@@ -52,31 +54,15 @@ export type ReactionParticipant = {
     displayName: string | null;
 };
 
-export type ReactionMember = {
+// リアクションした人。member が null なら「未登録」（在籍中の部員ではない）
+export type ReactionPerson = {
     discordUserId: string;
     discordUsername: string;
     discordGlobalName: string | null;
-    userId: string | null;
-    userName: string | null;
-    displayName: string | null;
-    email: string | null;
-    memberId: string | null;
-    memberName: string | null;
-    memberStatus: MemberStatus | null;
-    displayGrade: string | null;
-    studentId: string | null;
-    studentEmail: string | null;
-    emergencyContact: string | null;
-    insurance: boolean | null;
-    someAllergy: boolean | null;
-    allergyDetails: string | null;
-    skills: string[];
-    interests: string[];
-    currentActivities: string | null;
-    bio: string | null;
     discordNickname: string | null;
     discordRoles: string[];
     reactions: string[];
+    member: ActiveMember | null;
 };
 
 export const collectDiscordUserIds = (reactionUsersByEmoji: ReactionUsersByEmoji[]) => (
@@ -89,74 +75,48 @@ export const buildMessageReactionSummary = (
     eventMessage: EventMessageRecord,
     discordMessage: CommunityMessage,
     reactionUsersByEmoji: ReactionUsersByEmoji[],
-    linkedUsers: LinkedReactionUser[],
+    linkedPeople: LinkedPerson[],
 ) => {
-    const linkedUserMap = new Map(
-        linkedUsers.map((user) => [user.discordUserId, user])
-    );
-    const memberMap = new Map<string, ReactionMember>();
+    const linkedByDiscordId = new Map(linkedPeople.map((person) => [person.discordUserId, person]));
+    const people = new Map<string, ReactionPerson>();
 
-    const reactions = reactionUsersByEmoji.map((reaction) => {
-        const users = reaction.users.map((discordUser) => {
-            const linkedUser = linkedUserMap.get(discordUser.id);
-            const reactionMember: ReactionMember = {
+    const reactions = reactionUsersByEmoji.map(({ emoji, count, users }) => ({
+        emoji,
+        count,
+        users: users.map((discordUser): ReactionParticipant => {
+            const linked = linkedByDiscordId.get(discordUser.id);
+            const discordNames = {
                 discordUserId: discordUser.id,
                 discordUsername: discordUser.username,
                 discordGlobalName: discordUser.displayName,
-                userId: linkedUser?.userId ?? null,
-                userName: linkedUser?.userName ?? null,
-                displayName: linkedUser?.displayName ?? null,
-                email: linkedUser?.email ?? null,
-                memberId: linkedUser?.memberId ?? null,
-                memberName: linkedUser?.memberName ?? null,
-                memberStatus: linkedUser?.memberStatus ?? null,
-                displayGrade: linkedUser?.displayGrade ?? null,
-                studentId: linkedUser?.studentId ?? null,
-                studentEmail: linkedUser?.studentEmail ?? null,
-                emergencyContact: linkedUser?.emergencyContact ?? null,
-                insurance: linkedUser?.insurance ?? null,
-                someAllergy: linkedUser?.someAllergy ?? null,
-                allergyDetails: linkedUser?.allergyDetails ?? null,
-                skills: linkedUser?.skills ?? [],
-                interests: linkedUser?.interests ?? [],
-                currentActivities: linkedUser?.currentActivities ?? null,
-                bio: linkedUser?.bio ?? null,
-                discordNickname: linkedUser?.discordNickname ?? null,
-                discordRoles: linkedUser?.discordRoles ?? [],
-                reactions: [reaction.emoji],
             };
 
-            const existingMember = memberMap.get(discordUser.id);
-            if (existingMember) {
-                existingMember.reactions.push(reaction.emoji);
+            // 複数のリアクションをした人は 1 人にまとめ、リアクションだけを足していく
+            const person = people.get(discordUser.id);
+            if (person) {
+                person.reactions.push(emoji);
             } else {
-                memberMap.set(discordUser.id, {
-                    ...reactionMember,
-                    reactions: [...reactionMember.reactions],
+                people.set(discordUser.id, {
+                    ...discordNames,
+                    discordNickname: linked?.discordNickname ?? null,
+                    discordRoles: linked?.discordRoles ?? [],
+                    reactions: [emoji],
+                    member: linked?.member ?? null,
                 });
             }
 
-            const participant: ReactionParticipant = {
-                discordUserId: reactionMember.discordUserId,
-                discordUsername: reactionMember.discordUsername,
-                discordGlobalName: reactionMember.discordGlobalName,
-                memberName: reactionMember.memberName,
-                displayName: reactionMember.displayName,
+            return {
+                ...discordNames,
+                memberName: linked?.member?.name ?? null,
+                displayName: linked?.member?.displayName ?? null,
             };
-            return participant;
-        });
-
-        return {
-            emoji: reaction.emoji,
-            count: reaction.count,
-            users,
-        };
-    });
+        }),
+    }));
 
     return {
         eventMessage,
         discordMessage,
         reactions,
-        members: Array.from(memberMap.values()),
+        people: Array.from(people.values()),
     };
 };

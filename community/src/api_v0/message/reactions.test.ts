@@ -4,7 +4,7 @@ import {
     buildMessageReactionSummary,
     collectDiscordUserIds,
     EventMessageRecord,
-    LinkedReactionUser,
+    LinkedPerson,
     ReactionUsersByEmoji,
 } from './reactions';
 import type { CommunityMessage } from '../../lib/community/type';
@@ -54,29 +54,29 @@ const reactionUsersByEmoji: ReactionUsersByEmoji[] = [
     },
 ];
 
-const linkedUsers: LinkedReactionUser[] = [
+const linkedPeople: LinkedPerson[] = [
     {
         discordUserId: '423456789012345678',
-        userId: 'user-1',
-        userName: 'taro-account',
-        displayName: '太郎',
-        email: 'taro-account@example.com',
-        memberId: 'member-1',
-        memberName: '山田 太郎',
-        memberStatus: 'active',
-        displayGrade: 'B2',
-        studentId: 'S001',
-        studentEmail: 'taro@example.edu',
-        emergencyContact: '090-0000-0000',
-        insurance: true,
-        someAllergy: false,
-        allergyDetails: null,
-        skills: ['TypeScript'],
-        interests: ['Robotics'],
-        currentActivities: 'Robot controller',
-        bio: 'Embedded developer',
         discordNickname: 'たろう',
         discordRoles: ['Member', 'Developer'],
+        member: {
+            memberId: 'member-1',
+            userId: 'user-1',
+            name: '山田 太郎',
+            displayName: '太郎',
+            accountEmail: 'taro-account@example.com',
+            displayGrade: 'B2',
+            studentId: 'S001',
+            studentEmail: 'taro@example.edu',
+            emergencyContact: '090-0000-0000',
+            insurance: true,
+            someAllergy: false,
+            allergyDetails: null,
+            skills: ['TypeScript'],
+            interests: ['Robotics'],
+            currentActivities: 'Robot controller',
+            bio: 'Embedded developer',
+        },
     },
 ];
 
@@ -92,14 +92,13 @@ test('buildMessageReactionSummary includes reaction users, linked personal infor
         eventMessage,
         discordMessage,
         reactionUsersByEmoji,
-        linkedUsers,
+        linkedPeople,
     );
 
     assert.equal(summary.eventMessage.id, 'event-1');
     assert.equal(summary.discordMessage.id, '223456789012345678');
     assert.equal(summary.reactions.length, 2);
-    // A reaction badge only needs names. The private member fields must not be
-    // repeated here for every emoji the member reacted with.
+    // バッジには名前だけを出す。非公開の情報を、リアクションの数だけ繰り返さない
     assert.deepEqual(summary.reactions[0].users[0], {
         discordUserId: '423456789012345678',
         discordUsername: 'taro',
@@ -114,14 +113,14 @@ test('buildMessageReactionSummary includes reaction users, linked personal infor
         memberName: null,
         displayName: null,
     });
-    assert.deepEqual(summary.members.find(member => member.discordUserId === '423456789012345678')?.reactions, ['✅', '🍱']);
-    assert.equal(summary.members.length, 2);
+    assert.equal(summary.people.length, 2);
 
-    // The member list stays complete: it is what the admin table and its CSV
-    // export read, including the private fields the organiser needs.
-    const taro = summary.members.find(member => member.discordUserId === '423456789012345678');
-    assert.equal(taro?.emergencyContact, '090-0000-0000');
-    assert.equal(taro?.studentId, 'S001');
+    // 2 つのリアクションをした人は 1 人にまとまり、部員の情報を 1 回だけ持つ
+    const [taro, hanako] = summary.people;
+    assert.deepEqual(taro.reactions, ['✅', '🍱']);
+    assert.equal(taro.member?.studentId, 'S001');
+    assert.equal(taro.member?.emergencyContact, '090-0000-0000');
+    assert.equal(hanako.member, null);
 });
 
 test('private member fields are never repeated inside the reaction badges', () => {
@@ -129,7 +128,7 @@ test('private member fields are never repeated inside the reaction badges', () =
         eventMessage,
         discordMessage,
         reactionUsersByEmoji,
-        linkedUsers,
+        linkedPeople,
     );
 
     const serialisedBadges = JSON.stringify(summary.reactions);
