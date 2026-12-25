@@ -29,4 +29,36 @@ create trigger members_remove_roles_on_withdrawal
   when (new.member_status = 'withdrawn' and old.member_status is distinct from 'withdrawn')
   execute function app_private.remove_roles_on_withdrawal();
 
+-- 最後の管理者を守る確認（20261109180000 で追加）のエラーに、制約の名前を付ける。
+-- API はこの名前で、どの決まりに反したかを見分ける（member/src/core/database-errors.ts）。
+-- 適用済みの migration は書き換えず、ここで関数を定義し直す。確認の中身は変えていない。
+create or replace function app_private.keep_a_role_manager()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $$
+begin
+  if not exists (
+    select 1 from public.role_permissions
+    where role_key = old.role_key and permission_key = 'role.manage'
+  ) then
+    return old;
+  end if;
+
+  if not exists (
+    select 1
+    from public.member_roles mr
+    join public.role_permissions rp on rp.role_key = mr.role_key
+    where rp.permission_key = 'role.manage'
+  ) then
+    raise exception using
+      errcode = '23514',
+      constraint = 'member_roles_keep_a_role_manager',
+      message = 'at least one member must keep role.manage';
+  end if;
+
+  return old;
+end;
+$$;
+
 commit;
