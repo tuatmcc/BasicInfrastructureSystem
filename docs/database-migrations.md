@@ -1,179 +1,82 @@
-# Database migration policy
+# データベースの migration
 
-## Runtime portability
+データベースの形は、`supabase/migrations/` の SQL だけで決まる。番号順に読むと、今の設計がわかる。
 
-The application does not use Supabase Auth, the Supabase JavaScript client, or
-the Supabase Data API. Both Workers connect to the PostgreSQL connection string
-with `pg` and `drizzle-orm/node-postgres`. In Workers, the connection string from
-the Cloudflare Hyperdrive binding is preferred so connections are pooled; local
-development falls back to `DATABASE_URL`. The shared application schema lives
-in `share/drizzle/schema.ts`. Moving database providers therefore requires a
-PostgreSQL connection string and running the reviewed SQL migrations, not
-rewriting the application data-access layer.
+| ファイル | 内容 |
+| --- | --- |
+| `…0000_foundation` | スキーマと、アプリが使うロール `app_rls` |
+| `…0100_auth` | ログイン（Better Auth）の表 |
+| `…0200_member_tables` | 部員の表 |
+| `…0300_role_tables` | ロールと権限の表 |
+| `…0400_permissions` | 権限を調べる関数 |
+| `…0500_member_rules` | 部員とロールの決まり（トリガー） |
+| `…0600_member_access` | 部員とロールの表を、誰が読み書きできるか（RLS） |
+| `…0700_community` | コミュニティ（Discord）の表 |
+| `…0800_directory` | 部員名簿のビュー |
 
-The `supabase/migrations/` path records the ledger of the database currently
-hosted by Supabase. Its new application migrations are PostgreSQL SQL and the
-directory name does not make Supabase a runtime dependency. Historical files
-fetched from the old deployment are retained only so that the existing database
-ledger can be audited.
+## Supabase との関係
 
-## Source of truth
+使っているのは、Supabase が提供する PostgreSQL だけである。Supabase Auth・JavaScript クライアント・Data API は使わない。
+Worker は `pg` と `drizzle-orm` で直接つなぐ。本番は Cloudflare Hyperdrive を通し、手元では `DATABASE_URL` を使う。
+そのため、ほかの PostgreSQL へ移すときも、接続先を変えて migration を流せばよい。
 
-`supabase/migrations/` is the only executable migration history. The files
-dated `20260418` through `20260429` were fetched from the production Supabase
-ledger without changing their timestamps. The former Drizzle SQL journal was
-removed because it referenced a missing migration, omitted live migrations,
-and could not rebuild the Better Auth schema.
+## 2026-12-25 のまとめ直し
 
-`share/drizzle/schema.ts` remains the application schema and type definition. A schema
-change is complete only when the Supabase migration and Drizzle schema agree.
-`drizzle-kit generate` may be used to inspect a diff, but its output is not an
-executable migration and is ignored under each package's `.drizzle/` folder.
+それまでの 17 個の migration を、今の形を作る 9 個にまとめ直した。使われていない古い仕組みの作成と削除が大半を占め、
+今の設計を読み取りにくかったためである。運用開始前で、残すべきデータがないので行えた（`aidlc/unit-of-work.md` U-10）。
+古い履歴は git にある。
 
-## Creating a migration
+**まとめ直す前に作ったデータベースは、そのまま更新できない。** 適用済みの記録が合わないためである。
+
+- 手元のデータベースは `supabase db reset` で作り直す（**手元のデータはすべて消える**）
+- ホストされているデータベースは、新しい空のデータベースを用意して migration を流し、接続先を切り替える。
+  記録を合わせるために `migration repair` を使ったり、`db reset --linked` を実行したりしない
+
+運用を始めた後は、データを失えないので、このようなまとめ直しはしない（`aidlc/requirements.md` C-1）。
+
+## 新しい migration を加える
 
 ```sh
-supabase migration new descriptive_name
+supabase migration new 内容を表す名前
 ```
 
-Then:
+1. 作られたファイルに SQL を書く。**適用済みの migration は書き換えず、新しいファイルで変える**
+2. `share/drizzle/schema.ts` と `share/drizzle/relations.ts` を同じ PR で合わせる。
+   `drizzle-kit generate` は差を見るために使ってよいが、出力を migration としては使わない
+3. 空のデータベースから流せることを `supabase db reset` で確かめる
+4. テストと型チェックを流す
 
-1. Edit the generated SQL.
-2. Update `share/drizzle/schema.ts` and `share/drizzle/relations.ts`.
-3. Run `supabase db reset` against a local Supabase stack twice.
-4. Run package tests and type checks.
-5. Review `supabase db diff` and both Supabase advisors.
-6. Apply the exact reviewed file to the linked project only after the code that
-   consumes it is ready.
+テストは 2 種類ある。
 
-Never use `migration repair` as a substitute for running schema-changing SQL,
-and never run `db reset --linked`.
+- `member`・`community` の `npm test`：PGlite（テスト用の PostgreSQL）に全 migration を流して確かめる。Docker は要らない
+- `supabase test db`：`supabase/tests/` の pgTAP。Docker が要る。CI では必ず流れる
 
-## Reconciliation baseline
+## 部員を見分ける値
 
-`20260716005139_reconcile_better_auth_baseline.sql` removes only empty legacy
-Supabase Auth tables and obsolete functions, records the running Better Auth
-tables in the executable history, and narrows database privileges/RLS to the
-`app_rls` role. It does not delete current Better Auth users, members, grades,
-or event messages and remains compatible with the pre-workflow application.
+次の値は、それぞれ単独で重複を許さない。
 
-The membership workflow, fixed grade master, generic community identities,
-status history, and approved-member directory are introduced in a subsequent
-migration together with the code that consumes them. This avoids an interval
-where the database has advanced but the deployed application cannot run.
+- `members.student_id`（前後の空白を除き、大文字にそろえる）
+- `members.student_email`（前後の空白を除き、小文字にそろえる）
+- `app_accounts.member_id`（1 人の部員に、アカウントは 1 つ）
+- `community_identities` の `(provider, provider_account_id)` と `(user_id, provider)`
 
-## Membership workflow migration
+却下・退部した人の行も残る。再申請は、新しい行を作らず同じ行を直して行う。
+学年（`grades`）は固定で、変えるときは migration で変える。
 
-`20260716123951_membership_workflow.sql` never deletes identity, membership, or
-grade data. It takes `ACCESS EXCLUSIVE` locks on `verification`, `session`,
-`account`, `user`, `members`, and `grades`, and aborts unless all six tables are
-empty. This makes destructive cleanup an explicit operator decision instead of
-a migration side effect. `event_messages` are retained.
+## 接続用のログインを作る
 
-For confirmed disposable data only, fill and run
-`supabase/runbooks/purge_confirmed_test_membership_data.sql` first. The runbook
-locks the same six tables and requires exact primary-key sets plus exact
-account-to-user, session-to-user, user-to-member, and member-to-grade mappings.
-Any mismatch aborts before deletion; issue `ROLLBACK`, investigate, and prepare
-a new reviewed input set rather than weakening an assertion.
+アプリは、データベースの所有者ではなく、専用のログインでつなぐ。所有者でつなぐと RLS が効かないためである。
 
-The fixed grade master is B1-B4, M1-M2, D1-D3, OB/OG, and その他. Grade rows are
-changed by migration only.
+`supabase/runbooks/provision_app_runtime_login.sql` を手元に写し、名前とパスワードを埋めて、運用者の接続で実行する。
+**埋めたファイルはコミットしない。** 作られるログインは `app_rls` に属するだけで、表の権限を直接は持たない。
 
-Application uniqueness is deliberately individual, not composite:
+Hyperdrive への設定と確認の手順は `hyperdrive-security.md` にある。
 
-- `members.student_id` is trimmed, upper-cased, and unique.
-- `members.student_email` is trimmed, lower-cased, and unique.
-- `user.member_id` is unique when non-null.
-- `account(provider_id, account_id)` is unique.
-- `community_identities(provider, provider_account_id)` is unique.
-- `community_identities(user_id, provider)` is unique.
+## 最初の管理者を作る
 
-Rejected and withdrawn applications retain these identifiers because the same
-member row is edited and resubmitted. Resolving a genuinely abandoned claim is
-an explicit administrator operation, not a second application record.
+承認には管理者が要るので、最初の 1 人だけは手作業でロールを付ける。
 
-Membership state transitions are enforced by a database trigger, including the
-actor role, review metadata, and an exact one-step application-version increment.
-New applications can only start as `pending` version 1. A reviewed user cannot
-be deleted while `members.reviewed_by_user_id` references it, and a member with
-status history cannot be deleted implicitly. `member_status_history.changed_by_user_id`
-is a required text snapshot with deliberately no user foreign key, so deleting
-an authentication account does not null or erase the recorded actor identity.
+1. 本人がログインし、Discord の参加を確認し、入部を申請する
+2. 運用者が `supabase/runbooks/promote_initial_admin.sql` を手元に写し、Discord の ID を埋めて実行する
 
-## Dedicated runtime login and Hyperdrive cutover
-
-Run `supabase/runbooks/provision_app_runtime_login.sql` through a private
-operator connection after replacing its role and random-password placeholders
-in a local, uncommitted copy. The runbook rejects database/object owners and
-creates a `LOGIN INHERIT` role with no superuser, database/role creation,
-replication, or RLS-bypass capability. Its only role membership is `app_rls`;
-it receives no direct object privileges.
-
-`INHERIT` is required because Better Auth issues autocommit queries outside the
-application's short request-context transactions. The inherited `app_rls`
-policies allow those auth-table queries. Business tables still use forced RLS
-and expose nothing with an empty request context; each business operation must
-run in a short transaction that sets validated `app.current_*` values locally.
-
-Cut over without using the owner credential in application traffic:
-
-1. Store the dedicated login URL as a secret and create/update the Hyperdrive
-   configuration; URL-encode the generated password.
-2. Connect as that role and run the verification queries printed by the
-   runbook. Confirm `pg_has_role(current_user, 'app_rls', 'USAGE')`, auth-table
-   access, and closed business-table RLS with empty context.
-3. Deploy one Worker as a canary and verify sign-in plus a membership operation,
-   then move the remaining Worker to the same Hyperdrive configuration.
-4. Keep the prior configuration only for a bounded rollback window. After both
-   Workers are healthy, rotate or revoke the old application credential.
-
-## Initial administrator
-
-There is no automatic first-admin or email-based bootstrap. After the first
-operator signs in, explicitly links Discord, and verifies membership in the
-target server, run the checked template in
-`supabase/runbooks/promote_initial_admin.sql`. The template selects exactly one
-user through the verified OAuth provider account and guild membership; it does
-not embed a personal ID in a migration.
-
-
-## Permission enforcement (U-3)
-
-`20261105072955_enforce_permissions.sql` replaces application role claims. The
-runtime passes only `app.current_user_id`; ownership is read from
-`app_accounts`, and its old `role` column is removed. Historical migrations
-retain the old column until this step.
-
-Permissions are resolved in two places that must agree: the API uses
-`findPermissions` (`member/src/core/permissions.ts`,
-`community/src/core/permissions.ts`), written with Drizzle so that TypeScript
-holds no raw SQL, and RLS uses `app_private.permissions_for` /
-`has_permission`. A PGlite test in `member/src/core/migration.integration.test.ts`
-fails if their answers differ.
-
-The API makes every permission decision. RLS is deliberately looser than the
-API and stops only two things (`docs/aidlc/components.md` 3.6): private member
-data reaching someone who cannot manage members (`app_private.is_member_manager`),
-and permissions widening (role grants need `role.manage`; a trigger restricts
-which account may be linked to which member). `event_messages`,
-`community_identities` and `community_memberships` are open to `app_rls`.
-
-Deploy the application and this migration together. The current-user response
-now returns `permissions`, not `role`; JWTs contain identity/session claims
-only. The frontend checks only that a session cookie exists; pages show the
-API's 403 instead of the middleware redirecting by permission.
-
-Membership review uses `member.review`; private reads use `member.read_private`;
-editing and withdrawal use `member.edit`. Membership mutations also require
-`member.read_private` because their responses include private member details.
-Event operations use `event.manage`; reaction reads use `reaction.read`; role
-grants/revocations use `role.manage`. The directory requires
-`member.read_public`. Approval grants the fixed base `member` role through an
-internal trigger, so new members receive the same access as members seeded by
-U-1. Grade data remains migration-managed.
-
-The operator-only `promote_initial_admin.sql` now grants a member role. Submit a
-membership application before running it. UI-based delegation and last-manager
-protection remain U-5; automatic revocation on withdrawal remains U-6. This
-change alone does not satisfy the project's conditions for opening the service.
+2 人目からは、管理画面の部員詳細ページで付ける。

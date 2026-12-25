@@ -26,7 +26,7 @@ export type MemberStatus = typeof memberStatusValues[number]
 // These live in their own schema and hold no domain column, so the
 // authentication store can be moved to its own database. Nothing here may
 // reference an application table: see app_accounts below for the link, and
-// supabase/migrations/20260727000000_split_auth_schema.sql for the boundary.
+// supabase/migrations/20261225090100_auth.sql for the boundary.
 
 export const appAuth = pgSchema("app_auth")
 

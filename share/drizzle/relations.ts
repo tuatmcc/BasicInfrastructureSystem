@@ -15,7 +15,7 @@ import {
 // Relations never cross between app_auth and the domain. The authentication
 // tables relate only to each other, and the domain reaches an authentication
 // subject through app_accounts, which stores the identifier as a plain value.
-// See supabase/migrations/20260727000000_split_auth_schema.sql.
+// See supabase/migrations/20261225090100_auth.sql.
 
 export const userRelations = relations(user, ({ many }) => ({
 	sessions: many(session),

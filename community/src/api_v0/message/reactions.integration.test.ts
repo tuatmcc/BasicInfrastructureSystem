@@ -6,10 +6,9 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import {
     applyAsNewUser,
+    applyMigrations,
     approveMember,
     promoteToAdmin,
-    replayThroughLatest,
-    replayThroughSplit,
 } from '../../../../share/testing/migrations';
 import { createRlsDatabase } from '../../core/db';
 import { getMessageReactionsService } from './service';
@@ -31,7 +30,7 @@ const viewer = { n: 7, userId: 'person-viewer' };       // reaction.read だけ�
 
 const setUp = async () => {
     const client = await PGlite.create();
-    await replayThroughSplit(client);
+    await applyMigrations(client);
     await applyAsNewUser(client, { userId: 'person-admin', memberId: memberIdOf(9) });
     await promoteToAdmin(client, 'person-admin');
     await approveMember(client, 'person-admin', memberIdOf(9));
@@ -48,7 +47,6 @@ const setUp = async () => {
     for (const n of [1, 4, viewer.n]) await approveMember(client, 'person-admin', memberIdOf(n));
     await review(3, 'rejected');
     await review(4, 'withdrawn');
-    await replayThroughLatest(client);
 
     await client.exec(`
         insert into app_auth."user" (id, name, email, email_verified, created_at, updated_at)
