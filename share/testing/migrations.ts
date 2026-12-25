@@ -3,25 +3,27 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { PGlite } from '@electric-sql/pglite'
+
+// ここで使うのは exec だけ。PGlite そのものの型を使うと、share が各ワークスペースの依存に縛られる。
+type TestDatabase = { exec: (sql: string) => Promise<unknown> }
 
 export const migrationPath = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  '../../../../supabase/migrations/20260716005139_reconcile_better_auth_baseline.sql',
+  '../../supabase/migrations/20260716005139_reconcile_better_auth_baseline.sql',
 )
 export const membershipWorkflowMigrationPath = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  '../../../../supabase/migrations/20260716123951_membership_workflow.sql',
+  '../../supabase/migrations/20260716123951_membership_workflow.sql',
 )
 export const splitAuthSchemaMigrationPath = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  '../../../../supabase/migrations/20260727000000_split_auth_schema.sql',
+  '../../supabase/migrations/20260727000000_split_auth_schema.sql',
 )
 export const roleTablesMigrationPath = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  '../../../../supabase/migrations/20260904000000_add_role_tables.sql',
+  '../../supabase/migrations/20260904000000_add_role_tables.sql',
 )
-export const createPlatformRolesAndAuthSchema = async (client: PGlite) => {
+export const createPlatformRolesAndAuthSchema = async (client: TestDatabase) => {
   await client.exec(`
     create role anon;
     create role authenticated;
@@ -34,7 +36,7 @@ export const createPlatformRolesAndAuthSchema = async (client: PGlite) => {
   `)
 }
 
-export const createCurrentSchema = async (client: PGlite, withFixture = true) => {
+export const createCurrentSchema = async (client: TestDatabase, withFixture = true) => {
   await client.exec(`
     create table grades (
       id integer generated always as identity primary key,
@@ -152,7 +154,7 @@ export const createCurrentSchema = async (client: PGlite, withFixture = true) =>
   `)
 }
 
-export const replayThroughSplit = async (client: PGlite) => {
+export const replayThroughSplit = async (client: TestDatabase) => {
   await createCurrentSchema(client, false)
   await client.exec(await readFile(membershipWorkflowMigrationPath, 'utf8'))
   await client.exec(await readFile(splitAuthSchemaMigrationPath, 'utf8'))
@@ -163,7 +165,7 @@ export const replayThroughSplit = async (client: PGlite) => {
 // admin. The first admin is bootstrapped the way production was — apply, then
 // promote the column directly — because approving requires an admin to exist.
 export const applyAsNewUser = async (
-  client: PGlite,
+  client: TestDatabase,
   { userId, memberId }: { userId: string; memberId: string },
 ) => {
   await client.exec(`
@@ -184,10 +186,10 @@ export const applyAsNewUser = async (
   `)
 }
 
-export const promoteToAdmin = (client: PGlite, userId: string) =>
+export const promoteToAdmin = (client: TestDatabase, userId: string) =>
   client.exec(`update public.app_accounts set role = 'admin' where user_id = '${userId}'`)
 
-export const approveMember = (client: PGlite, adminUserId: string, memberId: string) =>
+export const approveMember = (client: TestDatabase, adminUserId: string, memberId: string) =>
   client.exec(`
     select set_config('app.current_user_id', '${adminUserId}', false);
     select set_config('app.current_member_id', '', false);
@@ -200,10 +202,9 @@ export const approveMember = (client: PGlite, adminUserId: string, memberId: str
     where member_id = '${memberId}';
   `)
 
-
 // これまでのすべての migration を、ロール関連まで含めて流す。
 // 呼ぶ前に、applyAsNewUser などで部員を作っておく（U-1 の migration が、そのときの管理者からロールを作るため）。
-export const replayThroughLatest = async (client: PGlite) => {
+export const replayThroughLatest = async (client: TestDatabase) => {
   const migrationsDirectory = dirname(roleTablesMigrationPath)
   for (const name of [
     '20260904000000_add_role_tables.sql',

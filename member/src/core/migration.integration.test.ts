@@ -21,7 +21,7 @@ import {
   replayThroughSplit,
   roleTablesMigrationPath,
   splitAuthSchemaMigrationPath,
-} from './testing/migrations'
+} from '../../../share/testing/migrations'
 
 const confirmedTestDataPurgeRunbookPath = resolve(
   dirname(fileURLToPath(import.meta.url)),
