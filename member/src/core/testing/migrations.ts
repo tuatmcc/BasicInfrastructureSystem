@@ -210,6 +210,7 @@ export const replayThroughLatest = async (client: PGlite) => {
     '20261105072955_enforce_permissions.sql',
     '20261109180000_role_history_and_last_manager.sql',
     '20261110090000_remove_roles_on_withdrawal.sql',
+    '20261225050000_let_reaction_readers_read_members.sql',
   ]) {
     await client.exec(await readFile(resolve(migrationsDirectory, name), 'utf8'))
   }

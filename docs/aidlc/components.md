@@ -219,7 +219,7 @@ community は member から受け取った権限の一覧を使う（`unit-of-wo
 
 | 表 | RLS | ルール |
 | --- | --- | --- |
-| `members`・`member_directory_profiles` | 守る | 読み書きできるのは、本人か、部員を管理する権限（`member.read_private`・`member.review`・`member.edit` のどれか）を持つ人（`app_private.is_member_manager`） |
+| `members`・`member_directory_profiles` | 守る | 読み書きできるのは、本人か、部員を管理する権限（`member.read_private`・`member.review`・`member.edit` のどれか）を持つ人（`app_private.is_member_manager`）。読み取りだけは `reaction.read` を持つ人にも許す（`app_private.can_read_members`） |
 | `member_status_history` | 守る（読み取り） | 同上。書き込みはトリガーだけ |
 | `member_roles` | 守る（書き込み） | 付与と剥奪は `role.manage` を持つ人だけ。読み取りは誰でも（3.5） |
 | `app_accounts` | 守る（`member_id` の書き込み） | 結び付けを外す、本人がロールのない部員に結び付ける（入部申請）、部員を管理する権限を持つ人が結び付ける（承認）の3つだけ。ポリシーでは変更前の値を見られないのでトリガーで確かめる |
@@ -229,6 +229,9 @@ community は member から受け取った権限の一覧を使う（`unit-of-wo
 
 `members` で、部員一覧の API は `member.read_private` を要求するが、RLS は `member.review` だけを持つ人にも読ませる。
 原則1を守るために意図して緩くしている。細かい区別は API が行う。
+
+`reaction.read` の人に読み取りを許すのも、原則1のためである（2026-12-25 追加）。リアクション一覧は部員の情報を出すので、
+RLS が拒むと、在籍者まで全員「未登録」に見えてしまう。書き込みは許さないので、`is_member_manager` とは関数を分けた。
 
 整合性の決まり（3.4 の不変条件、入部の状態遷移のトリガー、外部キー）は RLS ではないので、この範囲とは別に、どの API から呼んでも破れないよう守り続ける。
 

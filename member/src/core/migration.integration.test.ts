@@ -17,6 +17,7 @@ import {
   membershipWorkflowMigrationPath,
   migrationPath,
   promoteToAdmin,
+  replayThroughLatest,
   replayThroughSplit,
   roleTablesMigrationPath,
   splitAuthSchemaMigrationPath,
@@ -851,6 +852,64 @@ test('RLS は API より緩く、個人情報の流出と権限の拡大だけ�
     await client.exec(`update public.app_accounts set member_id = '${id(607)}' where user_id = 'rls-outsider'`)
     const linked = await client.query<{ member_id: string }>(`select member_id from public.app_accounts where user_id = 'rls-outsider'`)
     assert.equal(linked.rows[0].member_id, id(607), 'ロールのない部員には、本人が結び付けられる（入部申請）')
+  } finally {
+    await client.close()
+  }
+})
+
+// リアクション一覧の API は reaction.read だけを求め、部員の情報を出す。RLS がそれを拒むと、
+// エラーにならずに部員の情報だけが消える（原則 1 の違反）。読み取りだけを許し、書き込みは許さない。
+test('reaction.read だけを持つ人は、部員の情報を読めるが変えられない', async () => {
+  const client = await PGlite.create()
+  const admin = '00000000-0000-4000-8000-000000000611'
+  const reactionReader = '00000000-0000-4000-8000-000000000612'
+  const other = '00000000-0000-4000-8000-000000000613'
+  try {
+    await replayThroughSplit(client)
+    await applyAsNewUser(client, { userId: 'reaction-admin', memberId: admin })
+    await promoteToAdmin(client, 'reaction-admin')
+    await approveMember(client, 'reaction-admin', admin)
+    await applyAsNewUser(client, { userId: 'reaction-reader', memberId: reactionReader })
+    await approveMember(client, 'reaction-admin', reactionReader)
+    await applyAsNewUser(client, { userId: 'reaction-other', memberId: other })
+    await approveMember(client, 'reaction-admin', other)
+    await replayThroughLatest(client)
+    await client.exec(`
+      insert into public.member_directory_profiles (member_id, display_name) values ('${other}', 'Other')
+      on conflict do nothing;
+      insert into public.app_roles (role_key, display_name) values ('events', 'Events');
+      insert into public.role_permissions (role_key, permission_key) values ('events', 'reaction.read');
+      insert into app_auth."user" (id, name, email, email_verified, created_at, updated_at)
+      values ('reaction-unlinked', 'x', 'reaction-unlinked@example.test', true, now(), now());
+      insert into public.app_accounts (user_id) values ('reaction-unlinked');
+    `)
+
+    const visibleRows = async (table: string) =>
+      (await client.query(`select 1 from public.${table} where member_id = '${other}'`)).rows.length
+    await client.exec(`set role app_rls; select set_config('app.current_user_id', 'reaction-reader', false);`)
+    assert.equal(await visibleRows('members'), 0, 'reaction.read がなければ、他人の行は見えない')
+
+    await client.exec(`
+      reset role;
+      insert into public.member_roles (member_id, role_key, granted_by_user_id)
+      values ('${reactionReader}', 'events', 'reaction-admin');
+      set role app_rls;
+      select set_config('app.current_user_id', 'reaction-reader', false);
+    `)
+    assert.equal(await visibleRows('members'), 1, '部員の行が読める')
+    assert.equal(await visibleRows('member_directory_profiles'), 1, '公開プロフィールも読める')
+
+    for (const write of [
+      `update public.members set student_id = 'CHANGED' where member_id = '${other}'`,
+      `update public.member_directory_profiles set display_name = 'Changed' where member_id = '${other}'`,
+    ]) {
+      assert.equal((await client.query(write)).affectedRows, 0, `他人の情報は変えられない: ${write}`)
+    }
+    await assert.rejects(
+      client.exec(`update public.app_accounts set member_id = '${other}' where user_id = 'reaction-unlinked'`),
+      /only the account owner or a member manager/,
+      'アカウントを部員に結び付けられない',
+    )
   } finally {
     await client.close()
   }
