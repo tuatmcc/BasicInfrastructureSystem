@@ -5,7 +5,7 @@ import { getUserMeRoute, updateUserMeRoute } from "./schema";
 import { eq } from "drizzle-orm";
 import { user } from "../../../../../share/drizzle/schema";
 
-// ログインの情報だけを返す。部員 ID や権限は member の /api/v0/me が答える。
+// ログインの情報だけを返す。部員 ID や権限は member の /api/v0/member/me/permission が答える。
 const currentUserSelection = {
     id: user.id,
     name: user.name,

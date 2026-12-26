@@ -19,7 +19,7 @@ const withRecordedFetch = async (
       method: init?.method ?? 'GET',
       certificate: new Headers(init?.headers).get('X-Permission-Certificate'),
     })
-    return url.endsWith('/permission-certificate') ? issueCertificate(issued += 1) : Response.json([])
+    return url.endsWith('/permission/certificate') ? issueCertificate(issued += 1) : Response.json([])
   }
   try {
     await run(calls)
@@ -35,9 +35,9 @@ test('権限の要る API を呼ぶたびに、新しい証明書をもらって
     await communityClient.api.v0.message.$get()
 
     assert.deepEqual(calls, [
-      { url: '/api/v0/me/permission-certificate', method: 'POST', certificate: null },
+      { url: '/api/v0/member/me/permission/certificate', method: 'POST', certificate: null },
       { url: '/api/v0/message', method: 'GET', certificate: 'certificate-1' },
-      { url: '/api/v0/me/permission-certificate', method: 'POST', certificate: null },
+      { url: '/api/v0/member/me/permission/certificate', method: 'POST', certificate: null },
       { url: '/api/v0/message', method: 'GET', certificate: 'certificate-2' },
     ])
   })

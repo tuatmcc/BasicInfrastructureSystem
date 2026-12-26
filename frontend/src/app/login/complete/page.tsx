@@ -7,7 +7,7 @@ import { getPostLoginPath } from './postLoginPath'
 const findNextPath = async () => {
   const { memberClient } = await getServerClients()
   try {
-    const response = await memberClient.api.v0.me.$get()
+    const response = await memberClient.api.v0.member.me.permission.$get()
     if (!response.ok) return null
     return getPostLoginPath(await response.json())
   } catch (error) {

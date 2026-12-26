@@ -19,12 +19,12 @@ const taro: ReactionPersonRow = {
   discordNickname: 'たろう',
   discordRoles: ['Member', 'Developer'],
   reactions: ['✅', '🍱'],
+  userId: 'user-1',
   member: {
     memberId: 'member-1',
     userId: 'user-1',
     name: '山田 太郎',
     displayName: '太郎',
-    accountEmail: 'account@example.com',
     displayGrade: 'B2',
     studentId: 'S001',
     studentEmail: 'taro@example.edu',
@@ -47,12 +47,12 @@ const hanako: ReactionPersonRow = {
   discordNickname: null,
   discordRoles: ['Member'],
   reactions: ['❌'],
+  userId: 'user-2',
   member: {
     memberId: 'member-2',
     userId: 'user-2',
     name: '佐藤 "花子"',
     displayName: '花子',
-    accountEmail: 'hanako-account@example.com',
     displayGrade: 'M1',
     studentId: 'S002',
     studentEmail: 'hanako@example.edu',
@@ -75,6 +75,7 @@ const unregistered: ReactionPersonRow = {
   discordNickname: null,
   discordRoles: [],
   reactions: ['✅'],
+  userId: null,
   member: null,
 };
 

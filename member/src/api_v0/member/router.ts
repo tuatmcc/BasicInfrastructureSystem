@@ -22,6 +22,8 @@ import {
   updateAdminMemberService,
   updateMemberService,
 } from './service'
+import { activeMemberRouter } from './active/router'
+import { myPermissionRouter } from './me/permission/router'
 
 export const userRouter = new OpenAPIHono<AppContext>()
   .openapi(getDirectoryRoute, getDirectoryService)
@@ -33,3 +35,5 @@ export const userRouter = new OpenAPIHono<AppContext>()
   .openapi(rejectMemberRoute, rejectMemberService)
   .openapi(updateAdminMemberRoute, updateAdminMemberService)
   .openapi(getAdminMemberRoute, getAdminMemberService)
+  .route('/active', activeMemberRouter)
+  .route('/me/permission', myPermissionRouter)
