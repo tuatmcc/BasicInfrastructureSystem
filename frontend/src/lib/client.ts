@@ -26,6 +26,8 @@ export const createCommunityClient = (memberClient: MemberClient, headers: Heade
     fetch: fetchWithCookie,
   })
 
+export type CommunityClient = ReturnType<typeof createCommunityClient>
+
 // community の、本人のことだけを扱う API（/api/v0/user/me）を呼ぶ。
 // 権限が要らないので証明書を付けない。member が落ちていても使える。
 export const createCommunitySelfClient = () =>

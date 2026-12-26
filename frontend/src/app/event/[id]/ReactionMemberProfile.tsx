@@ -40,7 +40,6 @@ export default function ReactionMemberProfile({ person }: { person: ReactionPers
       <Field label="学年">{show(member.displayGrade)}</Field>
       <Field label="学籍番号">{show(member.studentId)}</Field>
       <Field label="学生メール">{show(member.studentEmail)}</Field>
-      <Field label="認証メール">{show(member.accountEmail)}</Field>
       <Field label="緊急連絡先">{show(member.emergencyContact)}</Field>
       <Field label="保険">{member.insurance ? '加入' : '未加入'}</Field>
       <Field label="アレルギー">{member.someAllergy ? 'あり' : 'なし'}</Field>

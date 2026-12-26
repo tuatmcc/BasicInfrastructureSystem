@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import { PermissionCertificateError } from '@/lib/permission-certificate';
 import { getServerClients } from '@/lib/server-clients';
 import MemberTable from './MemberTable';
-import { buildEventDetailViewModel, type ReactionPersonRow } from './detailUtils';
+import { buildEventDetailViewModel } from './detailUtils';
+import { loadEventDetail } from './eventDetailApi';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -10,39 +10,8 @@ interface PageProps {
 
 export default async function EventDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const { communityClient } = await getServerClients();
-
-  let eventTitle = 'イベント通知メッセージ';
-  let eventContent = '';
-  let eventDate = '';
-  let reactionBadges: Array<{ emoji: string; count: number; names: string[] }> = [];
-  let people: ReactionPersonRow[] = [];
-  let fetchError: string | null = null;
-
-  try {
-    const res = await communityClient.api.v0.message[':id'].reactions.$get({ param: { id } });
-
-    if (res.status === 403) {
-      fetchError = '管理者権限がないため、リアクション集計は表示できません。';
-    } else if (res.status === 404) {
-      fetchError = 'イベント通知メッセージが見つかりません。';
-    } else if (!res.ok) {
-      fetchError = `リアクション集計の取得に失敗しました: ${res.status}`;
-    } else {
-      const summary = await res.json();
-      const viewModel = buildEventDetailViewModel(summary);
-      eventTitle = viewModel.eventTitle;
-      eventContent = viewModel.eventContent;
-      eventDate = viewModel.eventDate;
-      reactionBadges = viewModel.reactionBadges;
-      people = viewModel.people;
-    }
-  } catch (err) {
-    console.error('Error fetching event reactions:', err);
-    fetchError = err instanceof PermissionCertificateError
-      ? err.message
-      : 'リアクション集計の取得中にサーバーエラーが発生しました。';
-  }
+  const detail = await loadEventDetail(await getServerClients(), id);
+  const view = 'error' in detail ? null : buildEventDetailViewModel(detail.summary, detail.activeMembers);
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-100 p-4 md:p-8">
@@ -72,18 +41,18 @@ export default async function EventDetailPage({ params }: PageProps) {
               </div>
 
               <h1 className="text-2xl md:text-3xl font-bold text-slate-950 dark:text-white leading-tight">
-                {eventTitle}
+                {view?.eventTitle ?? 'イベント通知メッセージ'}
               </h1>
-              {eventDate && (
+              {view && (
                 <p className="text-sm text-slate-500 dark:text-zinc-400">
-                  Posted on {eventDate}
+                  Posted on {view.eventDate}
                 </p>
               )}
             </div>
 
-            {fetchError ? (
+            {!view ? (
               <div className="p-6 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/40 rounded-lg text-red-700 dark:text-red-300">
-                <p className="font-semibold">{fetchError}</p>
+                <p className="font-semibold">{'error' in detail && detail.error}</p>
               </div>
             ) : (
               <>
@@ -93,7 +62,7 @@ export default async function EventDetailPage({ params }: PageProps) {
                   </h2>
                   <div className="p-5 bg-slate-50 dark:bg-zinc-950/60 rounded-lg border border-slate-100 dark:border-zinc-800">
                     <p className="whitespace-pre-wrap leading-relaxed text-slate-700 dark:text-zinc-300">
-                      {eventContent}
+                      {view.eventContent}
                     </p>
                   </div>
                 </section>
@@ -103,7 +72,7 @@ export default async function EventDetailPage({ params }: PageProps) {
                     Reaction Summary
                   </h2>
                   <div className="flex flex-wrap gap-2">
-                    {reactionBadges.length > 0 ? reactionBadges.map((reaction) => (
+                    {view.reactionBadges.length > 0 ? view.reactionBadges.map((reaction) => (
                       <div
                         key={reaction.emoji}
                         className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 dark:bg-zinc-800 rounded-md border border-slate-200 dark:border-zinc-700"
@@ -119,7 +88,14 @@ export default async function EventDetailPage({ params }: PageProps) {
                 </section>
 
                 <section className="pt-2">
-                  <MemberTable eventTitle={eventTitle} data={people} />
+                  {view.people ? (
+                    <MemberTable eventTitle={view.eventTitle} data={view.people} />
+                  ) : (
+                    <div className="p-6 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/40 rounded-lg text-sm text-red-700 dark:text-red-300">
+                      <p className="font-semibold">部員の情報を取得できませんでした。</p>
+                      <p className="mt-1">誰が在籍中かわからないため、一覧と CSV は表示しません。時間をおいて、ページを読み込み直してください。</p>
+                    </div>
+                  )}
                 </section>
               </>
             )}

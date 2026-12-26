@@ -48,7 +48,7 @@ community は所有しない。必要な情報は、画面から渡される（2
 | # | 向き | 何をしているか | なくし方 |
 | --- | --- | --- | --- |
 | ~~1~~ | community → member | リクエストごとに権限を調べる | **解消**。権限の証明書（2.4） |
-| 2 | community → member | リアクション一覧に在籍者の情報を出す | 画面で組み合わせる（2.3） |
+| ~~2~~ | community → member | リアクション一覧に在籍者の情報を出す | **解消**。画面で組み合わせる（2.3） |
 | ~~3~~ | community → member | ログイン時に `app_accounts` を作り、在籍状態を読む | **解消**。member が行う（2.5） |
 | 4 | member → community | Discord の在籍情報を読む（申請・一覧・詳細） | 申請は参加の証明書（2.4）、表示は画面で組み合わせる（2.3） |
 | 5 | member → community | 承認時に Discord へ問い合わせ、結果を書き込む | community が確かめ、参加の証明書を出す（2.4） |
@@ -112,13 +112,14 @@ Discord に問い合わせるのは community だけになる。member は Disco
 | --- | --- | --- |
 | member | 自分の権限と在籍状態を返す | ログインだけ |
 | member | 自分の権限の証明書を発行する | ログインだけ |
-| member | 指定した人のうち、在籍者の情報を返す | `reaction.read` |
+| member | 指定した人のうち、在籍者の情報を返す（`POST /active-member/search`） | `reaction.read` |
 | community | 自分の Discord の参加を確かめ、証明書を発行する | ログインだけ |
 | community | 指定した人の Discord の参加を確かめ、証明書を発行する | `member.review` |
 | community | 指定した人の Discord の情報を返す | `member.read_public` |
 | community | 指定した人のログイン用メールを返す | `member.read_private` |
 
 - ログイン用メールを Discord の情報と分けるのは、一般部員が見る名簿の処理にメールを渡さないため（C-3）
+- リアクション一覧には、ログイン用メールを出さない（2026-12-26 改訂）。見るには `member.read_private` が要り、一覧の目的（連絡と大学への提出）には学生メールで足りる
 - 在籍者の情報の API は、リアクションした人に限らず、ユーザー ID を知っていれば取れる。`reaction.read` は個人情報を扱ってよい人にだけ付ける
 - 名簿の応答に認証のユーザー ID を加える。画面が Discord の情報と合わせるために使う。個人を特定する情報ではない
 

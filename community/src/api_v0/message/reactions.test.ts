@@ -54,31 +54,12 @@ const reactionUsersByEmoji: ReactionUsersByEmoji[] = [
     },
 ];
 
-const linkedPeople: LinkedPerson[] = [
-    {
-        discordUserId: '423456789012345678',
-        discordNickname: 'たろう',
-        discordRoles: ['Member', 'Developer'],
-        member: {
-            memberId: 'member-1',
-            userId: 'user-1',
-            name: '山田 太郎',
-            displayName: '太郎',
-            accountEmail: 'taro-account@example.com',
-            displayGrade: 'B2',
-            studentId: 'S001',
-            studentEmail: 'taro@example.edu',
-            emergencyContact: '090-0000-0000',
-            insurance: true,
-            someAllergy: false,
-            allergyDetails: null,
-            skills: ['TypeScript'],
-            interests: ['Robotics'],
-            currentActivities: 'Robot controller',
-            bio: 'Embedded developer',
-        },
-    },
-];
+const linkedPeople: LinkedPerson[] = [{
+    discordUserId: '423456789012345678',
+    userId: 'user-1',
+    discordNickname: 'たろう',
+    discordRoles: ['Member', 'Developer'],
+}];
 
 test('collectDiscordUserIds deduplicates users across reactions', () => {
     assert.deepEqual(collectDiscordUserIds(reactionUsersByEmoji), [
@@ -87,7 +68,7 @@ test('collectDiscordUserIds deduplicates users across reactions', () => {
     ]);
 });
 
-test('buildMessageReactionSummary includes reaction users, linked personal information, and merged member reactions', () => {
+test('複数のリアクションをした人は 1 人にまとまり、ログインしたことのある人には userId が付く', () => {
     const summary = buildMessageReactionSummary(
         eventMessage,
         discordMessage,
@@ -95,48 +76,25 @@ test('buildMessageReactionSummary includes reaction users, linked personal infor
         linkedPeople,
     );
 
-    assert.equal(summary.eventMessage.id, 'event-1');
-    assert.equal(summary.discordMessage.id, '223456789012345678');
-    assert.equal(summary.reactions.length, 2);
-    // バッジには名前だけを出す。非公開の情報を、リアクションの数だけ繰り返さない
-    assert.deepEqual(summary.reactions[0].users[0], {
-        discordUserId: '423456789012345678',
-        discordUsername: 'taro',
-        discordGlobalName: 'Taro',
-        memberName: '山田 太郎',
-        displayName: '太郎',
-    });
-    assert.deepEqual(summary.reactions[0].users[1], {
-        discordUserId: '523456789012345678',
-        discordUsername: 'hanako',
-        discordGlobalName: null,
-        memberName: null,
-        displayName: null,
-    });
-    assert.equal(summary.people.length, 2);
-
-    // 2 つのリアクションをした人は 1 人にまとまり、部員の情報を 1 回だけ持つ
-    const [taro, hanako] = summary.people;
-    assert.deepEqual(taro.reactions, ['✅', '🍱']);
-    assert.equal(taro.member?.studentId, 'S001');
-    assert.equal(taro.member?.emergencyContact, '090-0000-0000');
-    assert.equal(hanako.member, null);
-});
-
-test('private member fields are never repeated inside the reaction badges', () => {
-    const summary = buildMessageReactionSummary(
-        eventMessage,
-        discordMessage,
-        reactionUsersByEmoji,
-        linkedPeople,
-    );
-
-    const serialisedBadges = JSON.stringify(summary.reactions);
-    for (const secret of ['090-0000-0000', 'S001', 'taro@example.edu', 'taro-account@example.com']) {
-        assert.equal(
-            serialisedBadges.includes(secret),
-            false,
-            `reaction badges must not carry ${secret}`,
-        );
-    }
+    assert.deepEqual(summary.reactions, [{ emoji: '✅', count: 2 }, { emoji: '🍱', count: 1 }]);
+    assert.deepEqual(summary.people, [
+        {
+            discordUserId: '423456789012345678',
+            discordUsername: 'taro',
+            discordGlobalName: 'Taro',
+            discordNickname: 'たろう',
+            discordRoles: ['Member', 'Developer'],
+            reactions: ['✅', '🍱'],
+            userId: 'user-1',
+        },
+        {
+            discordUserId: '523456789012345678',
+            discordUsername: 'hanako',
+            discordGlobalName: null,
+            discordNickname: null,
+            discordRoles: [],
+            reactions: ['✅'],
+            userId: null,
+        },
+    ]);
 });

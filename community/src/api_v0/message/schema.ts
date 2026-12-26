@@ -39,26 +39,6 @@ export const eventMessageSchema = z.object({
     updatedAt: z.string().openapi({ example: "2026-07-01T12:00:00Z" }),
 }).openapi("EventMessage")
 
-// 在籍中の部員だけが持つ情報
-export const activeMemberSchema = z.object({
-    memberId: z.string(),
-    userId: z.string(),
-    name: z.string(),
-    displayName: z.string().nullable(),
-    accountEmail: z.string().nullable(),
-    displayGrade: z.string().nullable(),
-    studentId: z.string(),
-    studentEmail: z.string(),
-    emergencyContact: z.string(),
-    insurance: z.boolean(),
-    someAllergy: z.boolean(),
-    allergyDetails: z.string().nullable(),
-    skills: z.array(z.string()),
-    interests: z.array(z.string()),
-    currentActivities: z.string().nullable(),
-    bio: z.string().nullable(),
-}).openapi("ActiveMember")
-
 export const reactionPersonSchema = z.object({
     discordUserId: discordSnowflakeSchema,
     discordUsername: z.string(),
@@ -66,26 +46,16 @@ export const reactionPersonSchema = z.object({
     discordNickname: z.string().nullable(),
     discordRoles: z.array(z.string()),
     reactions: z.array(z.string()),
-    member: activeMemberSchema.nullable().openapi({
-        description: "在籍中の部員の情報。申請中・却下・退部・未申請の人は null（未登録）",
+    userId: z.string().nullable().openapi({
+        description: "このシステムでの ID。ログインしたことがなければ null。部員の情報は member の /api/v0/active-member/search で探す",
     }),
 }).openapi("ReactionPerson")
-
-// リアクションのバッジに出す名前だけ。非公開の情報は people に 1 人 1 回だけ入れる
-export const reactionParticipantSchema = z.object({
-    discordUserId: discordSnowflakeSchema,
-    discordUsername: z.string(),
-    discordGlobalName: z.string().nullable(),
-    memberName: z.string().nullable(),
-    displayName: z.string().nullable(),
-}).openapi("ReactionParticipant")
 
 export const messageReactionSummarySchema = z.object({
     eventMessage: eventMessageSchema,
     reactions: z.array(z.object({
         emoji: z.string(),
         count: z.number(),
-        users: z.array(reactionParticipantSchema),
     })),
     people: z.array(reactionPersonSchema),
 }).openapi("MessageReactionSummary")
