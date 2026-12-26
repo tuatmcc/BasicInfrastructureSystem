@@ -25,6 +25,8 @@ export const JoinMemberSchema = ApplicationFieldsSchema.extend({
   // Required only when the same rejected row is resubmitted. The service
   // returns 409 when the supplied version is stale or omitted.
   expectedVersion: z.number().int().positive().optional(),
+  // community が発行した、参加の証明書（docs/aidlc/components.md 2.4）
+  membershipCertificate: z.string(),
 }).strict().openapi('JoinMemberRequest')
 
 export const DirectoryProfileSchema = z.object({
@@ -35,24 +37,6 @@ export const DirectoryProfileSchema = z.object({
   bio: z.string(),
   directoryVisible: z.boolean(),
 }).openapi('MemberDirectoryProfile')
-
-export const CommunityMembershipSchema = z.object({
-  provider: z.string(),
-  communityId: z.string(),
-  nickname: z.string().nullable(),
-  roles: z.array(z.string()),
-}).openapi('DirectoryCommunityMembership')
-
-export const DiscordEvidenceSchema = z.object({
-  username: z.string(),
-  providerDisplayName: z.string().nullable(),
-  avatarUrl: z.string().nullable(),
-  communityId: z.string(),
-  nickname: z.string().nullable(),
-  roles: z.array(z.string()),
-  verifiedAt: z.string(),
-  lastCheckedAt: z.string(),
-}).openapi('DiscordMembershipEvidence')
 
 export const MemberSchema = z.object({
   memberId: z.string().uuid(),
@@ -73,7 +57,6 @@ export const MemberSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   directoryProfile: DirectoryProfileSchema.nullable(),
-  discord: DiscordEvidenceSchema.nullable(),
 }).openapi('Member')
 
 export const UpdateMemberSchema = z.object({
@@ -115,6 +98,8 @@ export const AdminUpdateMemberSchema = z.object({
 
 export const DirectoryEntrySchema = z.object({
   memberId: z.string().uuid(),
+  // 画面が、community の情報（ニックネーム・ロール）と合わせるために使う
+  userId: z.string().nullable(),
   displayName: z.string(),
   gradeCode: z.string(),
   displayGrade: z.string(),
@@ -122,12 +107,10 @@ export const DirectoryEntrySchema = z.object({
   interests: z.array(z.string()),
   currentActivities: z.string(),
   bio: z.string(),
-  communities: z.array(CommunityMembershipSchema),
 }).openapi('MemberDirectoryEntry')
 
 export const AdminMemberSchema = MemberSchema.extend({
   userId: z.string(),
-  userEmail: z.string().email(),
 }).openapi('AdminMember')
 
 export const MemberStatusHistorySchema = z.object({
@@ -146,6 +129,11 @@ export const ApplicationDecisionSchema = z.object({
   expectedVersion: z.number().int().positive(),
 })
 
+// 承認には、申請した人の参加の証明書が要る
+export const ApproveApplicationSchema = ApplicationDecisionSchema.extend({
+  membershipCertificate: z.string(),
+})
+
 export const RejectApplicationSchema = ApplicationDecisionSchema.extend({
   reason: z.string().trim().min(1).max(2000),
 })
@@ -160,7 +148,8 @@ export const joinMemberRoute = createRoute({
     200: { description: 'Rejected application resubmitted', content: { 'application/json': { schema: MemberSchema } } },
     201: { description: 'Pending application created', content: { 'application/json': { schema: MemberSchema } } },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Application conflict or Discord verification required', content: { 'application/json': { schema: ErrorSchema } } },
+    409: { description: 'Application conflict', content: { 'application/json': { schema: ErrorSchema } } },
+    428: { description: '参加の証明書がないか、使えない', content: { 'application/json': { schema: ErrorSchema } } },
   },
 })
 
@@ -252,14 +241,14 @@ export const approveMemberRoute = createRoute({
   path: '/:id/approve',
   request: {
     params: z.object({ id: z.string().uuid() }),
-    body: { content: { 'application/json': { schema: ApplicationDecisionSchema } } },
+    body: { content: { 'application/json': { schema: ApproveApplicationSchema } } },
   },
   responses: {
     200: { description: 'Application approved', content: { 'application/json': { schema: AdminMemberSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
     404: { description: 'Not found', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Version/status/Discord evidence conflict', content: { 'application/json': { schema: ErrorSchema } } },
-    502: { description: 'Discord verification service unavailable', content: { 'application/json': { schema: ErrorSchema } } },
+    409: { description: 'Version/status conflict', content: { 'application/json': { schema: ErrorSchema } } },
+    428: { description: '参加の証明書がないか、使えない', content: { 'application/json': { schema: ErrorSchema } } },
   },
 })
 

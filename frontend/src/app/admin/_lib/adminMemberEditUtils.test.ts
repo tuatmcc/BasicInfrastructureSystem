@@ -34,9 +34,7 @@ const member = (status: AdminMemberDetail['memberStatus']): AdminMemberDetail =>
     bio: '自己紹介',
     directoryVisible: true,
   },
-  discord: null,
   userId: 'user-1',
-  userEmail: 'auth@example.com',
   statusHistory: [],
 })
 

@@ -14,6 +14,8 @@
 | `…0700_community` | コミュニティ（Discord）の表 |
 | `…0800_directory` | 部員名簿のビュー |
 | `20261225100000_used_permission_certificates` | 使い終わった権限の証明書の番号 |
+| `20261226090000_used_membership_certificates` | 使い終わった参加の証明書の番号 |
+| `20261226090100_directory_without_community` | 部員名簿のビューから、コミュニティの表をなくす |
 
 ## Supabase との関係
 
@@ -77,7 +79,7 @@ Hyperdrive への設定と確認の手順は `hyperdrive-security.md` にある�
 
 承認には管理者が要るので、最初の 1 人だけは手作業でロールを付ける。
 
-1. 本人がログインし、Discord の参加を確認し、入部を申請する
+1. 本人がログインし、入部を申請する（送るときに Discord サーバーへの参加を確かめる）
 2. 運用者が `supabase/runbooks/promote_initial_admin.sql` を手元に写し、Discord の ID を埋めて実行する
 
 2 人目からは、管理画面の部員詳細ページで付ける。

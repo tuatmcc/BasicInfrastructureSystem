@@ -50,9 +50,16 @@ jobs:
       - name: Install member dependencies
         working-directory: member
         run: npm ci --ignore-scripts
+      # 参加の証明書を、community の本物の発行処理で作って確かめるテストのため
+      - name: Install community dependencies for certificate tests
+        working-directory: community
+        run: npm ci --ignore-scripts
       - name: Audit member runtime dependencies
         working-directory: member
         run: npm audit --omit=dev --audit-level=high
+      # member と community の npm test に付けている --no-wasm-code-gc は、Node.js 24 の不具合を避けるため。
+      # テスト用の PostgreSQL（PGlite、WebAssembly）を片づけるとき、まれに Node.js ごと強制終了する。
+      # Node.js 24 に修正が入ったら外す： https://github.com/nodejs/node/issues/66366
       - name: Test member API
         working-directory: member
         run: npm test

@@ -5,8 +5,3 @@ DATABASE_URL=postgresql://app_runtime:password@host:port/dbname
 JWT_SECRET=your_application_jwt_secret
 FRONTEND_URL=http://localhost:3000
 DEV_USER_ID=replace_with_an_existing_better_auth_user_id
-
-# Discord membership re-verification
-DISCORD_TOKEN=your_discord_bot_token
-DISCORD_GUILD_ID=your_discord_guild_id
-MEMBERSHIP_EVIDENCE_MAX_AGE_SECONDS=300

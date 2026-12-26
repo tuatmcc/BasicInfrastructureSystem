@@ -1,6 +1,5 @@
 'use client'
 
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { client } from '@/lib/client'
 import DiscordAccountLink from './DiscordAccountLink'
@@ -9,8 +8,6 @@ import JoinApplicationForm from './JoinApplicationForm'
 // The server already sent approved members to /me, so this component only ever
 // renders an application that is still in progress.
 export default function JoinPageClient() {
-  const [discordVerified, setDiscordVerified] = useState(false)
-
   const {
     data: existingMember,
     isLoading: isMemberLoading,
@@ -47,7 +44,7 @@ export default function JoinPageClient() {
       <div className="mx-auto max-w-3xl">
         <header className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900">入部申請</h1>
-          <p className="mt-1 text-gray-500">Discord本人確認後に申請し、管理者の承認を待ちます。</p>
+          <p className="mt-1 text-gray-500">申請を送ると、Discordサーバーへの参加を確認します。その後、管理者の承認を待ちます。</p>
         </header>
 
         {isMemberLoading ? (
@@ -81,13 +78,12 @@ export default function JoinPageClient() {
               </div>
             )}
 
-            <DiscordAccountLink onVerified={() => setDiscordVerified(true)} />
+            <DiscordAccountLink />
             <JoinApplicationForm
               key={formKey}
               member={existingMember ?? null}
               grades={grades}
               isGradesLoading={isGradesLoading}
-              discordVerified={discordVerified}
             />
           </>
         )}

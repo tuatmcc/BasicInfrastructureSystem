@@ -14,7 +14,8 @@ export type DirectoryEntry = {
   interests: string[]
   currentActivities: string
   bio: string
-  communities: DirectoryCommunity[]
+  /** サーバーへの参加を確認できていないか、取得できなかったときは null */
+  community: DirectoryCommunity | null
 }
 
 // Rebuild every entry from an explicit allowlist. If the backend response grows
@@ -30,12 +31,12 @@ export const toSafeDirectoryEntry = (
   interests: [...entry.interests],
   currentActivities: entry.currentActivities,
   bio: entry.bio,
-  communities: entry.communities.map((community) => ({
-    provider: community.provider,
-    communityId: community.communityId,
-    nickname: community.nickname,
-    roles: [...community.roles],
-  })),
+  community: entry.community && {
+    provider: entry.community.provider,
+    communityId: entry.community.communityId,
+    nickname: entry.community.nickname,
+    roles: [...entry.community.roles],
+  },
 })
 
 const searchableText = (entry: DirectoryEntry) => [
@@ -46,11 +47,9 @@ const searchableText = (entry: DirectoryEntry) => [
   entry.bio,
   ...entry.skills,
   ...entry.interests,
-  ...entry.communities.flatMap((community) => [
-    community.provider,
-    community.nickname ?? '',
-    ...community.roles,
-  ]),
+  entry.community?.provider ?? '',
+  entry.community?.nickname ?? '',
+  ...(entry.community?.roles ?? []),
 ].join('\n').toLocaleLowerCase('ja-JP')
 
 export const filterDirectoryEntries = (entries: DirectoryEntry[], query: string) => {

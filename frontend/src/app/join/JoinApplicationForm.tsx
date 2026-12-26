@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { client } from '@/lib/client'
+import { client, communitySelfClient } from '@/lib/client'
+import { submitApplication } from './joinApi'
 import {
   buildJoinSubmission,
   createJoinFormValues,
@@ -16,14 +17,12 @@ type JoinApplicationFormProps = {
   member: ExistingJoinApplication | null
   grades: Grade[]
   isGradesLoading: boolean
-  discordVerified: boolean
 }
 
 export default function JoinApplicationForm({
   member,
   grades,
   isGradesLoading,
-  discordVerified,
 }: JoinApplicationFormProps) {
   const queryClient = useQueryClient()
   const [values, setValues] = useState<JoinFormValues>(() => createJoinFormValues(member))
@@ -40,24 +39,12 @@ export default function JoinApplicationForm({
     setJoinError(null)
 
     try {
-      if (!discordVerified) {
-        throw new Error('Discord本人確認と対象サーバーへの参加確認を完了してください。')
-      }
       const submission = buildJoinSubmission(member, values)
 
       // Prevent an older /me response from overwriting the successful join result.
       await queryClient.cancelQueries({ queryKey: ['member'] })
 
-      const response = submission.kind === 'update-pending'
-        ? await client.api.v0.member.me.$put({ json: submission.payload })
-        : await client.api.v0.member.join.$post({ json: submission.payload })
-      const status = response.status as number
-
-      if (status === 409) throw new Error('申請状態が更新されています。ページを再読み込みしてください。')
-      if (status === 401) throw new Error('ログイン状態を確認できません。再ログインしてください。')
-      if (!response.ok) throw new Error(`入部申請の保存に失敗しました: ${status}`)
-
-      const savedMember = await response.json()
+      const savedMember = await submitApplication({ memberClient: client, communitySelfClient }, submission)
       queryClient.setQueryData(['member'], savedMember)
     } catch (cause) {
       setJoinError(cause instanceof Error ? cause.message : '入部申請の保存に失敗しました。')
@@ -156,18 +143,16 @@ export default function JoinApplicationForm({
         {joinError ? <p className="text-sm font-medium text-red-600">{joinError}</p> : <span />}
         <button
           type="submit"
-          disabled={isJoining || !discordVerified || member?.memberStatus === 'withdrawn'}
+          disabled={isJoining || member?.memberStatus === 'withdrawn'}
           className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-blue-300"
         >
           {isJoining
             ? '保存中...'
-            : !discordVerified
-              ? 'Discord確認が必要です'
-              : member?.memberStatus === 'pending'
-                ? '申請内容を更新'
-                : member?.memberStatus === 'rejected'
-                  ? '修正して再申請'
-                  : '入部申請を提出'}
+            : member?.memberStatus === 'pending'
+              ? '申請内容を更新'
+              : member?.memberStatus === 'rejected'
+                ? '修正して再申請'
+                : '入部申請を提出'}
         </button>
       </div>
     </form>
