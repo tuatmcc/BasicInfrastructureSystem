@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Context } from "hono";
-import { getAuth, getPostLoginRedirectPath } from "./better-auth";
+import { getAuth } from "./better-auth";
 import type { AppContext } from "../core/types";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../../share/drizzle/schema";
@@ -58,14 +58,4 @@ test("Better Auth signs members in with Discord as the only provider", async () 
     // Auth must not carry them, or its tables could not move to another
     // database without taking domain columns along.
     assert.ok(!("user" in authContext.options));
-});
-
-test("post-login routing only sends active members to their profile", () => {
-    assert.equal(getPostLoginRedirectPath(["event.manage"], null), "/");
-    assert.equal(getPostLoginRedirectPath(["member.read_private"], "active"), "/admin/members");
-    assert.equal(getPostLoginRedirectPath([], "active"), "/me");
-    assert.equal(getPostLoginRedirectPath([], "pending"), "/join");
-    assert.equal(getPostLoginRedirectPath([], "rejected"), "/join");
-    assert.equal(getPostLoginRedirectPath([], "withdrawn"), "/join");
-    assert.equal(getPostLoginRedirectPath([], null), "/join");
 });

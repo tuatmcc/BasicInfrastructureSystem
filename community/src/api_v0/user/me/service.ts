@@ -5,9 +5,7 @@ import { getUserMeRoute, updateUserMeRoute } from "./schema";
 import { eq } from "drizzle-orm";
 import { user } from "../../../../../share/drizzle/schema";
 
-// The authentication store owns these. Membership and role are domain facts and
-// come from the request's already-resolved account, so this service never
-// reaches across the boundary.
+// ログインの情報だけを返す。部員 ID や権限は member の /api/v0/me が答える。
 const currentUserSelection = {
     id: user.id,
     name: user.name,
@@ -37,7 +35,7 @@ export const getUserMeService: RouteHandler<typeof getUserMeRoute, AppContext> =
         return c.json({ error: "User not found in database" }, 404);
     }
 
-    return c.json({ ...dbUser, memberId: appUser.memberId, permissions: [...appUser.permissions] }, 200);
+    return c.json(dbUser, 200);
 };
 
 export const updateUserMeService: RouteHandler<typeof updateUserMeRoute, AppContext> = async (c) => {
@@ -59,5 +57,5 @@ export const updateUserMeService: RouteHandler<typeof updateUserMeRoute, AppCont
         return c.json({ error: "User not found in database" }, 404);
     }
 
-    return c.json({ ...updatedUser, memberId: appUser.memberId, permissions: [...appUser.permissions] }, 200);
+    return c.json(updatedUser, 200);
 };

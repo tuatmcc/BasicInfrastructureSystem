@@ -14,8 +14,6 @@ export const CurrentUserSchema = z.object({
     email: z.string().email(),
     emailVerified: z.boolean(),
     image: z.string().nullable(),
-    memberId: z.string().uuid().nullable(),
-    permissions: z.array(z.string()),
 }).openapi("CurrentUser")
 
 // Better Auth owns identity, account linkage, member linkage, and application

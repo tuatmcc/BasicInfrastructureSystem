@@ -1,4 +1,3 @@
-import { can } from "../../../share/permissions";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import * as schema from "../../../share/drizzle/schema";
@@ -7,9 +6,7 @@ import { Context } from "hono";
 import { createRoute, z } from "@hono/zod-openapi";
 import { sign } from "hono/jwt";
 import { setCookie } from "hono/cookie";
-import { eq } from "drizzle-orm";
 import { getAuthDatabase, type AppDatabase } from "../core/db";
-import { findPermissions } from "../core/permissions";
 
 export const getAuth = (c: Context<AppContext>, database?: AppDatabase) => {
     const db = database ?? getAuthDatabase(c);
@@ -23,24 +20,8 @@ export const getAuth = (c: Context<AppContext>, database?: AppDatabase) => {
         trustedOrigins: [
             c.env.FRONTEND_URL || "http://localhost:3000"
         ],
-        // additionalFields は使わない。部員であることや権限はドメインの情報で、
-        // public.app_accounts などに置く。Better Auth のテーブルには認証の情報だけを持たせ、
-        // 別のデータベースへ移せるようにしておく。
-        databaseHooks: {
-            user: {
-                create: {
-                    // ログインした人は、ドメイン側に自分の行（app_accounts）ができて初めて使える。
-                    // トリガーで作ると認証のスキーマがドメインに依存してしまうので、
-                    // 境目にあたるここで作る。
-                    after: async (createdUser) => {
-                        await db
-                            .insert(schema.appAccounts)
-                            .values({ userId: createdUser.id })
-                            .onConflictDoNothing();
-                    },
-                },
-            },
-        },
+        // additionalFields は使わない。部員であることや権限は member が持つ。
+        // Better Auth のテーブルには認証の情報だけを持たせ、別のデータベースへ移せるようにしておく。
         account: {
             encryptOAuthTokens: true,
             accountLinking: {
@@ -66,17 +47,6 @@ export const getAuth = (c: Context<AppContext>, database?: AppDatabase) => {
             cookiePrefix: "app-auth"
         }
     });
-};
-
-// ログイン直後に移動させるページを、権限と在籍状態から決める。上から順に判定する。
-export const getPostLoginRedirectPath = (
-    permissions: readonly string[],
-    memberStatus: string | null | undefined,
-) => {
-    if (can(permissions, "event.manage")) return "/";
-    if (can(permissions, "member.read_private")) return "/admin/members";
-    if (memberStatus === "active") return "/me";
-    return "/join";
 };
 
 // JWT を発行するエンドポイントの定義
@@ -116,42 +86,7 @@ export const getJwtHandler = async (c: Context<AppContext>) => {
     }
 
     try {
-        // 誰がログインしたかは Better Auth が確かめた。何ができるかは JWT に入れず、
-        // リクエストのたびにデータベースが決める。
-        const authDb = getAuthDatabase(c);
-
-        // この行はふつう、ユーザー作成時のフックで作られる。フックが失敗したなどで
-        // 行がないと、データベースを直接直す以外に戻る手段がなくなる。
-        // ログインのたびに 1 回書き込むだけで防げるので、ここでも作っておく。
-        await authDb
-            .insert(schema.appAccounts)
-            .values({ userId: session.user.id })
-            .onConflictDoNothing();
-
-        const [currentUser] = await authDb
-            .select({ memberId: schema.appAccounts.memberId })
-            .from(schema.appAccounts)
-            .where(eq(schema.appAccounts.userId, session.user.id))
-            .limit(1);
-
-        if (!currentUser) {
-            console.error("[JWT Endpoint] Authenticated user has no application account.");
-            return c.redirect(`${frontendUrl}/login?error=user_not_found`);
-        }
-
-        const db = c.get("db");
-        db.setIdentity({
-            userId: session.user.id,
-        });
-
-        const memberId = currentUser.memberId;
-        const [member] = memberId
-            ? await db.transaction((tx) => tx
-                .select({ memberStatus: schema.members.memberStatus })
-                .from(schema.members)
-                .where(eq(schema.members.memberId, memberId))
-                .limit(1))
-            : [];
+        // 誰がログインしたかは Better Auth が確かめた。何ができるかは、トークンに入れない。
         const payload = {
             id: session.user.id,
             sid: session.session.id,
@@ -174,10 +109,9 @@ export const getJwtHandler = async (c: Context<AppContext>) => {
             domain: c.env.COOKIE_DOMAIN || undefined,
         });
 
-        const permissions = await findPermissions(authDb, session.user.id);
-        const redirectPath = getPostLoginRedirectPath(permissions, member?.memberStatus);
         console.log(`[JWT Endpoint] Successfully issued JWT for user ${session.user.id}`);
-        return c.redirect(`${frontendUrl}${redirectPath}`);
+        // 部員かどうかや権限は、ここではわからない。次にどのページを開くかは画面が決める。
+        return c.redirect(`${frontendUrl}/login/complete`);
     } catch (error) {
         console.error("[JWT Endpoint] Error generating JWT:", error);
         return c.redirect(`${frontendUrl}/login?error=jwt_generation_failed`);

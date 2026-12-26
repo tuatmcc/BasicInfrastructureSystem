@@ -311,6 +311,14 @@ export const eventMessages = pgTable("event_messages", {
 	updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
 })
 
+// 使い終わった権限の証明書の番号。期限が切れたら消す（docs/aidlc/components.md 2.4）。
+export const usedPermissionCertificates = pgTable("used_permission_certificates", {
+	certificateId: uuid("certificate_id").primaryKey(),
+	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+}, (table) => [
+	index("used_permission_certificates_expires_at_idx").on(table.expiresAt),
+])
+
 // Roles and permissions (docs/aidlc/components.md section 3).
 //
 // A role belongs to a member, never to a login account, so someone who has not

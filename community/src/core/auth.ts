@@ -2,8 +2,7 @@ import type { Context, Next } from 'hono'
 import { AppContext } from './types'
 import { verify } from 'hono/jwt'
 import { and, eq, gt } from 'drizzle-orm'
-import { appAccounts, session, user } from '../../../share/drizzle/schema'
-import { findPermissions } from './permissions'
+import { session, user } from '../../../share/drizzle/schema'
 
 export type authUser = {
   id: string
@@ -12,78 +11,46 @@ export type authUser = {
 export type appUser = {
   id: string
   name: string
-  memberId: string | null
   /**
-   * この呼び出し元ができること。部員が持つロールからたどって求めた権限の一覧。
-   * 判定には share/permissions の `can()` を使い、ロール名で分岐しない。
+   * この呼び出し元ができること。判定には share/permissions の `can()` を使い、ロール名で分岐しない。
+   * ログインを確かめただけでは空で、権限の証明書を確かめると入る（permission-certificate.ts）。
    */
   permissions: readonly string[]
 }
 
-// 認証ストアから見た「呼び出し元が誰か」。
 const subjectSelection = {
   id: user.id,
   name: user.name,
 }
 
-// ドメインから見た「呼び出し元はどの部員か」。
-const accountSelection = {
-  memberId: appAccounts.memberId,
-}
-
-// 認証ストアとドメインの境目。両方を読むのはここだけ。
-// 2 つの検索は app_auth と public をまたいで結合せず、別々に行う。
-// 認証ストアを別のデータベースへ移したとき、1 つ目だけを外部への問い合わせに
-// 置き換えれば済むようにするため。
+// ログインの表（app_auth）だけを見て、誰が呼んでいるかを調べる。
+// 部員かどうかや権限は member が持つ情報なので、ここでは調べない。
 const loadAppUser = async (
   c: Context<AppContext>,
   userId: string,
   sessionId?: string,
 ): Promise<appUser | null> => {
-  const resolved = await c.get('db').transaction(async (db) => {
-    const [subject] = sessionId
-      ? await db
-        .select(subjectSelection)
-        .from(user)
-        .innerJoin(session, eq(session.userId, user.id))
-        .where(and(
-          eq(user.id, userId),
-          eq(session.id, sessionId),
-          gt(session.expiresAt, new Date()),
-        ))
-        .limit(1)
-      : await db
-        .select(subjectSelection)
-        .from(user)
-        .where(eq(user.id, userId))
-        .limit(1);
+  const [subject] = await c.get('db').transaction((db) => sessionId
+    ? db
+      .select(subjectSelection)
+      .from(user)
+      .innerJoin(session, eq(session.userId, user.id))
+      .where(and(
+        eq(user.id, userId),
+        eq(session.id, sessionId),
+        gt(session.expiresAt, new Date()),
+      ))
+      .limit(1)
+    : db
+      .select(subjectSelection)
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1));
 
-    if (!subject) return null;
+  if (!subject) return null;
 
-    const [account] = await db
-      .select(accountSelection)
-      .from(appAccounts)
-      .where(eq(appAccounts.userId, subject.id));
-
-    if (!account) return null;
-
-    return {
-      id: subject.id,
-      name: subject.name,
-      memberId: account.memberId,
-      permissions: await findPermissions(db, subject.id),
-    };
-  });
-
-  if (!resolved) {
-    return null;
-  }
-
-  c.get('db').setIdentity({
-    userId: resolved.id,
-  });
-
-  return resolved;
+  c.get('db').setIdentity({ userId: subject.id });
+  return { ...subject, permissions: [] };
 }
 
 // 開発用の抜け道はトークンの検証を丸ごと飛ばすので、デプロイ先で有効になると

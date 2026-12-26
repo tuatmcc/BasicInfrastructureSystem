@@ -13,6 +13,7 @@
 | `…0600_member_access` | 部員とロールの表を、誰が読み書きできるか（RLS） |
 | `…0700_community` | コミュニティ（Discord）の表 |
 | `…0800_directory` | 部員名簿のビュー |
+| `20261225100000_used_permission_certificates` | 使い終わった権限の証明書の番号 |
 
 ## Supabase との関係
 

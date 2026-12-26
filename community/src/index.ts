@@ -6,10 +6,12 @@ import type { AppContext } from './core/types'
 import { dbMiddleware } from './core/db'
 import { authMiddleware } from './core/auth'
 import { communityMiddleware } from './core/community'
+import { permissionCertificateMiddleware } from './core/permission-certificate'
 import { errorHandler } from './core/error'
 
 import { apiv0Router } from './api_v0/router'
 import { authRouter } from './auth/router'
+import { PERMISSION_CERTIFICATE_HEADER } from '../../share/permission-certificate'
 
 const app = new OpenAPIHono<AppContext>()
 
@@ -19,13 +21,15 @@ const app = new OpenAPIHono<AppContext>()
       origin: c.env.FRONTEND_URL || 'http://localhost:3000',
       credentials: true,
       allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization'],
+      allowHeaders: ['Content-Type', 'Authorization', PERMISSION_CERTIFICATE_HEADER],
     })
     return corsMiddleware(c, next)
   })
   .use('/api/*', dbMiddleware)
   .use('/api/v0/*', communityMiddleware)
   .use('/api/v0/*', authMiddleware)
+  // 権限の要る API。/api/v0/user は本人のことだけを扱うので、ログインしていれば使える
+  .use('/api/v0/message/*', permissionCertificateMiddleware)
   
   .get('/health', (c: any): Response => c.json({ status: 'ok' }))
   .get('doc', (c: any): Response => {
