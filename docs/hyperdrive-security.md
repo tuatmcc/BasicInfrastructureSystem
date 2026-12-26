@@ -93,6 +93,7 @@ throws, redirects to `/login`, and bounces back into a redirect loop.
 Discord に問い合わせるのは `community` だけなので、`member` に `DISCORD_TOKEN` と
 `DISCORD_GUILD_ID` は要らない。入部の申請と承認のとき、`member` は `community` が
 発行した参加の証明書を `JWT_SECRET` で確かめる（`docs/aidlc/components.md` 2.4）。
+`member` はログインの表も読めないので、ログインが有効かも `community` の証明書で確かめる（同 7章）。
 以前に設定した値が残っていれば、`npx wrangler secret delete` で消す。
 
 `DATABASE_URL` is only a fallback for the Hyperdrive binding. Leave it unset in

@@ -50,8 +50,8 @@ begin
 end
 $$;
 
--- member が app_auth を使えるのは、誰がログインしているかを自分で確かめるため（2. auth。U-11 でなくす）
-grant usage on schema member, app_private, app_api, app_auth to member_app;
+-- ログインの表（app_auth）は、member にも見せない。member は community が発行した証明書で確かめる
+grant usage on schema member, app_private, app_api to member_app;
 grant usage on schema community, app_auth to community_app;
 
 -- Supabase が用意する API 用のロールには、何も見せない。このアプリは Supabase の API を使わない。

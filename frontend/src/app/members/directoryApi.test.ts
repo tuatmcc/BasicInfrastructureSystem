@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createCommunityClient, createMemberClient } from '@/lib/client'
+import { createClients } from '@/lib/client'
 import { loadDirectory } from './directoryApi'
 
 const memberOf = (n: number) => ({
@@ -22,14 +22,13 @@ const load = async (searchIdentities: () => Response) => {
   console.error = () => {}
   globalThis.fetch = async (input, init) => {
     const path = new URL(String(input)).pathname
-    if (path.endsWith('/permission/certificate')) return Response.json({ certificate: 'certificate' })
+    if (path.endsWith('/certificate')) return Response.json({ certificate: 'certificate' })
     if (path.endsWith('/directory')) return Response.json([memberOf(1), memberOf(2)])
     searchedIds = JSON.parse(String(init?.body)).userIds
     return searchIdentities()
   }
   try {
-    const memberClient = createMemberClient()
-    const directory = await loadDirectory({ memberClient, communityClient: createCommunityClient(memberClient) })
+    const directory = await loadDirectory(createClients())
     return { directory, searchedIds }
   } finally {
     globalThis.fetch = original.fetch

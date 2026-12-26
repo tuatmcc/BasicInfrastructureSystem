@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createCommunitySelfClient, createMemberClient } from '@/lib/client'
+import { createClients } from '@/lib/client'
 import { submitApplication } from './joinApi'
 import type { JoinSubmission } from './joinFormUtils'
 
@@ -21,12 +21,13 @@ const submit = async (submission: JoinSubmission, respond: { verify: () => Respo
   const calls: { path: string; body: unknown }[] = []
   globalThis.fetch = async (input, init) => {
     const path = new URL(String(input)).pathname
+    if (path.endsWith('/login/certificate')) return Response.json({ certificate: 'login' })
     calls.push({ path, body: init?.body ? JSON.parse(String(init.body)) : null })
     return path.endsWith('/verify') ? respond.verify() : respond.member()
   }
   try {
     const result = await submitApplication(
-      { memberClient: createMemberClient(), communitySelfClient: createCommunitySelfClient() },
+      createClients(),
       submission,
     ).catch((error: Error) => error.message)
     return { result, calls }

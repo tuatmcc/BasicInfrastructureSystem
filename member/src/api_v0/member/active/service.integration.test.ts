@@ -54,7 +54,7 @@ const setUp = async () => {
       const db = createRlsDatabase(drizzle(client) as never)
       db.setIdentity({ userId: 'viewer' })
       c.set('db', db)
-      c.set('appUser', { id: 'viewer', name: 'Viewer', memberId: memberIdOf(7), permissions })
+      c.set('appUser', { id: 'viewer', memberId: memberIdOf(7), permissions })
       await next()
     })
     app.route('/', activeMemberRouter)

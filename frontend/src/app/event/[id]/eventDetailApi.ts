@@ -1,6 +1,6 @@
 import type { InferResponseType } from 'hono/client';
 import type { CommunityClient, MemberClient } from '@/lib/client';
-import { PermissionCertificateError } from '@/lib/permission-certificate';
+import { CertificateError } from '@/lib/certificate-error';
 
 // 型は手で書き写さず、API の定義から取り出す。API の応答が変われば、ここで型エラーになって気づける。
 export type ReactionSummary = InferResponseType<
@@ -49,7 +49,7 @@ export const loadEventDetail = async (
   } catch (error) {
     console.error('リアクション集計を取得できませんでした:', error);
     return {
-      error: error instanceof PermissionCertificateError
+      error: error instanceof CertificateError
         ? error.message
         : 'リアクション集計の取得中にサーバーエラーが発生しました。',
     };
