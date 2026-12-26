@@ -4,9 +4,9 @@ import type { Context } from "hono";
 import { getAuth } from "./better-auth";
 import type { AppContext } from "../core/types";
 import { drizzle } from "drizzle-orm/node-postgres";
-import * as schema from "../../../share/drizzle/schema";
+import { databaseSchema } from "../core/db";
 
-const testDatabase = drizzle.mock({ schema });
+const testDatabase = drizzle.mock({ schema: databaseSchema });
 
 const createContext = (communityUrl: string) => ({
     get: () => ({}),
@@ -54,7 +54,7 @@ test("Better Auth signs members in with Discord as the only provider", async () 
     assert.ok(!("disableSignUp" in (discord ?? {})));
     // Better Auth appends this to its default identify+email scopes.
     assert.deepEqual(discord?.scope, ["guilds"]);
-    // Membership and role are domain facts held in public.app_accounts. Better
+    // Membership and role are domain facts held in member.app_accounts. Better
     // Auth must not carry them, or its tables could not move to another
     // database without taking domain columns along.
     assert.ok(!("user" in authContext.options));

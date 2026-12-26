@@ -31,12 +31,12 @@ const setUp = async () => {
     ]) {
         await client.exec(`
             with identity as (
-                insert into public.community_identities
+                insert into community.community_identities
                     (user_id, auth_account_id, provider, provider_account_id, username, provider_display_name, oauth_verified_at)
                 values ('${userId}', 'account-${userId}', 'discord', 'discord-${userId}', '${userId}-name', '表示名', now())
                 returning identity_id
             )
-            insert into public.community_memberships
+            insert into community.community_memberships
                 (identity_id, community_id, membership_status, nickname, role_names, verified_at)
             select identity_id, '${communityId}', '${status}', 'ニックネーム', array['部員'],
                 case when '${status}' = 'member' then now() end
@@ -67,7 +67,7 @@ const setUp = async () => {
     }
     const membershipOf = async (userId: string) => (await client.query(`
         select membership_status, nickname, role_names, verified_at is not null as verified
-        from public.community_memberships join public.community_identities using (identity_id)
+        from community.community_memberships join community.community_identities using (identity_id)
         where user_id = '${userId}' and community_id = 'guild-1'
     `)).rows
     return { client, requestAs, membershipOf }

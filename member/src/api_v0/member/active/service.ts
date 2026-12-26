@@ -1,7 +1,7 @@
 import type { RouteHandler } from "@hono/zod-openapi"
 import { and, eq, inArray } from "drizzle-orm"
 import { can } from "../../../../../share/permissions"
-import { appAccounts, grades, memberDirectoryProfiles, members } from "../../../../../share/drizzle/schema"
+import { appAccounts, grades, memberDirectoryProfiles, members } from "../../../../../share/drizzle/member"
 import type { AppContext } from "../../../core/types"
 import { searchActiveMembersRoute } from "./schema"
 

@@ -2,7 +2,7 @@ import { can } from "../../../../../share/permissions";
 import { RouteHandler } from "@hono/zod-openapi";
 import { AppContext } from "../../../core/types";
 import { getUserByIdRoute, updateUserByIdRoute, deleteUserByIdRoute } from "./schema";
-import { user } from "../../../../../share/drizzle/schema";
+import { user } from "../../../../../share/drizzle/auth";
 import { eq } from "drizzle-orm";
 
 export const getUserByIdService: RouteHandler<typeof getUserByIdRoute, AppContext> = async (c) => {

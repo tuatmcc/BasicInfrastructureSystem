@@ -1,6 +1,6 @@
 import { verify } from 'hono/jwt'
 import { lt } from 'drizzle-orm'
-import { usedMembershipCertificates } from '../../../share/drizzle/schema'
+import { usedMembershipCertificates } from '../../../share/drizzle/member'
 import { MEMBERSHIP_CERTIFICATE_KIND, type MembershipCertificate } from '../../../share/membership-certificate'
 import type { RlsDatabase } from './db'
 

@@ -10,13 +10,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm'
-import {
-  appAccounts,
-  grades,
-  memberDirectoryProfiles,
-  members,
-  memberStatusHistory,
-} from '../../../../share/drizzle/schema'
+import { appAccounts, grades, memberDirectoryProfiles, members, memberStatusHistory } from '../../../../share/drizzle/member'
 import type { AppContext } from '../../core/types'
 import { conflictFromDatabase } from '../../core/database-errors'
 import type { AppTransaction } from '../../core/db'

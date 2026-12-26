@@ -32,7 +32,7 @@ const setUp = async () => {
   for (const n of [1, 4, 7]) await approveMember(client, 'admin', memberIdOf(n))
   for (const [n, status] of [[3, 'rejected'], [4, 'withdrawn']]) {
     await client.exec(`
-      update public.members
+      update member.members
       set member_status = '${status}', reviewed_at = now(), reviewed_by_user_id = 'admin',
           review_reason = 'test', application_version = application_version + 1
       where member_id = '${memberIdOf(Number(n))}'
@@ -40,12 +40,12 @@ const setUp = async () => {
   }
   // viewer は、リアクションを見る権限だけを持つ（イベント係のような人）
   await client.exec(`
-    insert into public.app_accounts (user_id) values ('person-nomember');
-    insert into public.member_directory_profiles (member_id, display_name, bio)
+    insert into member.app_accounts (user_id) values ('person-nomember');
+    insert into member.member_directory_profiles (member_id, display_name, bio)
     values ('${memberIdOf(1)}', 'アクティブ', '自己紹介'), ('${memberIdOf(4)}', '退部した人', '残っている自己紹介');
-    insert into public.app_roles (role_key, display_name) values ('events', 'イベント係');
-    insert into public.role_permissions (role_key, permission_key) values ('events', 'reaction.read');
-    insert into public.member_roles (member_id, role_key, granted_by_user_id) values ('${memberIdOf(7)}', 'events', 'admin');
+    insert into member.app_roles (role_key, display_name) values ('events', 'イベント係');
+    insert into member.role_permissions (role_key, permission_key) values ('events', 'reaction.read');
+    insert into member.member_roles (member_id, role_key, granted_by_user_id) values ('${memberIdOf(7)}', 'events', 'admin');
   `)
 
   const searchAs = async (permissions: string[], userIds: string[]) => {

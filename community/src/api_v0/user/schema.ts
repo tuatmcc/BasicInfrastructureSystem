@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { user } from "../../../../share/drizzle/schema";
+import { user } from "../../../../share/drizzle/auth";
 import { createSelectSchema, createInsertSchema } from "drizzle-zod"
 
 export const createUserSchema = createInsertSchema(user)

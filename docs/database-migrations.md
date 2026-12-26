@@ -4,7 +4,7 @@
 
 | ファイル | 内容 |
 | --- | --- |
-| `…0000_foundation` | スキーマと、アプリが使うロール `app_rls` |
+| `…0000_foundation` | スキーマと、サービスごとのロール（`member_app`・`community_app`） |
 | `…0100_auth` | ログイン（Better Auth）の表 |
 | `…0200_member_tables` | 部員の表 |
 | `…0300_role_tables` | ロールと権限の表 |
@@ -13,9 +13,6 @@
 | `…0600_member_access` | 部員とロールの表を、誰が読み書きできるか（RLS） |
 | `…0700_community` | コミュニティ（Discord）の表 |
 | `…0800_directory` | 部員名簿のビュー |
-| `20261225100000_used_permission_certificates` | 使い終わった権限の証明書の番号 |
-| `20261226090000_used_membership_certificates` | 使い終わった参加の証明書の番号 |
-| `20261226090100_directory_without_community` | 部員名簿のビューから、コミュニティの表をなくす |
 
 ## Supabase との関係
 
@@ -23,11 +20,14 @@
 Worker は `pg` と `drizzle-orm` で直接つなぐ。本番は Cloudflare Hyperdrive を通し、手元では `DATABASE_URL` を使う。
 そのため、ほかの PostgreSQL へ移すときも、接続先を変えて migration を流せばよい。
 
-## 2026-12-25 のまとめ直し
+## 運用前のまとめ直し（2026-12-25 と 26）
 
 それまでの 17 個の migration を、今の形を作る 9 個にまとめ直した。使われていない古い仕組みの作成と削除が大半を占め、
 今の設計を読み取りにくかったためである。運用開始前で、残すべきデータがないので行えた（`aidlc/unit-of-work.md` U-10）。
 古い履歴は git にある。
+
+翌日、member と community の表をスキーマで分けたときに、もう一度書き直した（番号は `20261226100000` から）。
+表を最初から正しい場所に作るので、番号順に読めば今の設計がわかる。
 
 **まとめ直す前に作ったデータベースは、そのまま更新できない。** 適用済みの記録が合わないためである。
 
@@ -44,10 +44,11 @@ supabase migration new 内容を表す名前
 ```
 
 1. 作られたファイルに SQL を書く。**適用済みの migration は書き換えず、新しいファイルで変える**
-2. `share/drizzle/schema.ts` と `share/drizzle/relations.ts` を同じ PR で合わせる。
+2. `share/drizzle/` の `auth.ts`・`member.ts`・`community.ts`（持ち主ごと）と `relations.ts` を同じ PR で合わせる。
    `drizzle-kit generate` は差を見るために使ってよいが、出力を migration としては使わない
-3. 空のデータベースから流せることを `supabase db reset` で確かめる
-4. テストと型チェックを流す
+3. 表を足したら、持ち主のロール（`member_app` か `community_app`）にだけ権限を与え、RLS を有効にする
+4. 空のデータベースから流せることを `supabase db reset` で確かめる
+5. テストと型チェックを流す
 
 テストは 2 種類ある。
 
@@ -69,9 +70,10 @@ supabase migration new 内容を表す名前
 ## 接続用のログインを作る
 
 アプリは、データベースの所有者ではなく、専用のログインでつなぐ。所有者でつなぐと RLS が効かないためである。
+ログインはサービスごとに分ける。member は `member_runtime`、community は `community_runtime` を使う。
 
-`supabase/runbooks/provision_app_runtime_login.sql` を手元に写し、名前とパスワードを埋めて、運用者の接続で実行する。
-**埋めたファイルはコミットしない。** 作られるログインは `app_rls` に属するだけで、表の権限を直接は持たない。
+`supabase/runbooks/provision_app_runtime_login.sql` を手元に写し、サービスの名前とパスワードを埋めて、運用者の接続で実行する。これを `member` と `community` で 1 回ずつ行う。
+**埋めたファイルはコミットしない。** 作られるログインは、自分のサービスのロールに属するだけで、表の権限を直接は持たない。
 
 Hyperdrive への設定と確認の手順は `hyperdrive-security.md` にある。
 

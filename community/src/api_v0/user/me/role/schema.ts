@@ -1,5 +1,5 @@
 // import { createRoute, z } from "@hono/zod-openapi";
-// import { roles } from "../../../../../../share/drizzle/schema";
+// import { roles } from "../../../../../../share/drizzle/member";
 // import { createSelectSchema } from "drizzle-zod"
 
 // export const roleSchema = createSelectSchema(roles).openapi("Role")

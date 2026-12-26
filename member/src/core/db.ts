@@ -6,8 +6,12 @@ import {
   type NodePgTransaction,
 } from 'drizzle-orm/node-postgres'
 import { Client } from 'pg'
-import * as schema from '../../../share/drizzle/schema'
+import * as schema from '../../../share/drizzle/member'
 import type { AppContext } from './types'
+
+// このサービスが使うデータベースのロール。community の表には権限がない（docs/aidlc/components.md 1章）。
+const APP_ROLE = 'member_app'
+const OTHER_SERVICE_ROLE = 'community_app'
 
 export type AppDatabase = NodePgDatabase<typeof schema>
 export type AppTransaction = NodePgTransaction<
@@ -29,14 +33,15 @@ type RuntimeRoleProbe = {
   roleName: string
   isSuperuser: boolean
   bypassesRls: boolean
-  usesAppRls: boolean
+  usesAppRole: boolean
+  usesOtherServiceRole: boolean
 }
 
 export const assertSafeRuntimeRole = (probe: RuntimeRoleProbe) => {
-  if (probe.isSuperuser || probe.bypassesRls || !probe.usesAppRls) {
+  if (probe.isSuperuser || probe.bypassesRls || !probe.usesAppRole || probe.usesOtherServiceRole) {
     throw new Error(
       `Unsafe database runtime role ${probe.roleName}: require a non-superuser, `
-      + 'NOBYPASSRLS login role that inherits app_rls',
+      + `NOBYPASSRLS login role that inherits only ${APP_ROLE}`,
     )
   }
 }
@@ -63,7 +68,7 @@ export const createRlsDatabase = (database: AppDatabase): RlsDatabase => {
       const transactionIdentity = { ...identity }
 
       return runSerialized(() => database.transaction(async (tx) => {
-        await tx.execute(sql.raw('set local role app_rls'))
+        await tx.execute(sql.raw(`set local role ${APP_ROLE}`))
         await tx.execute(sql`
           select
             set_config('app.current_user_id', ${transactionIdentity.userId}, true),
@@ -86,8 +91,9 @@ const verifyRuntimeRole = async (client: Client) => {
         (select rolbypassrls from pg_roles where rolname = current_user),
         true
       ) as "bypassesRls",
-      pg_has_role(current_user, 'app_rls', 'USAGE') as "usesAppRls"
-  `)
+      pg_has_role(current_user, $1, 'USAGE') as "usesAppRole",
+      pg_has_role(current_user, $2, 'MEMBER') as "usesOtherServiceRole"
+  `, [APP_ROLE, OTHER_SERVICE_ROLE])
   const probe = result.rows[0]
   if (!probe) throw new Error('Could not verify the database runtime role')
   assertSafeRuntimeRole(probe)

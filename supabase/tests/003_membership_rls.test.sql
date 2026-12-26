@@ -1,16 +1,14 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-set local search_path = public, app_api, extensions, pg_catalog;
+set local search_path = app_api, extensions, pg_catalog;
 
 select plan(19);
 
 -- Test-only grants are rolled back with this file. Runtime migrations do not
 -- expose extension functions to the application role.
-grant usage on schema extensions to app_rls;
-grant execute on all functions in schema extensions to app_rls;
-
-set local role app_rls;
+grant usage on schema extensions to member_app, community_app;
+grant execute on all functions in schema extensions to member_app, community_app;
 
 insert into app_auth."user" (
   id, name, email, email_verified, created_at, updated_at
@@ -19,19 +17,21 @@ insert into app_auth."user" (
   ('test-applicant', 'Applicant', 'applicant@example.test', true, now(), now()),
   ('test-viewer', 'Viewer', 'viewer@example.test', true, now(), now());
 
-insert into public.app_accounts (user_id) values
+set local role member_app;
+
+insert into member.app_accounts (user_id) values
   ('test-admin'),
   ('test-applicant'),
   ('test-viewer');
 
 reset role;
 select set_config('app.current_user_id', 'test-admin', true);
-insert into public.members(member_id, registered_name, grade_id, emergency_contact, student_id, student_email)
+insert into member.members(member_id, registered_name, grade_id, emergency_contact, student_id, student_email)
 values ('00000000-0000-4000-8000-00000000000a', 'Bootstrap', 1, 'contact', 'BOOTSTRAP', 'bootstrap@student.example');
-update public.app_accounts set member_id = '00000000-0000-4000-8000-00000000000a' where user_id = 'test-admin';
-insert into public.member_roles(member_id, role_key, granted_by_user_id)
+update member.app_accounts set member_id = '00000000-0000-4000-8000-00000000000a' where user_id = 'test-admin';
+insert into member.member_roles(member_id, role_key, granted_by_user_id)
 values ('00000000-0000-4000-8000-00000000000a', 'admin', 'test-bootstrap');
-set local role app_rls;
+set local role member_app;
 
 select
   set_config('app.current_user_id', 'test-admin', true);
@@ -40,7 +40,7 @@ select lives_ok(
   $$
     do $body$
     begin
-      insert into public.members (
+      insert into member.members (
         member_id,
         registered_name,
         grade_id,
@@ -56,18 +56,18 @@ select lives_ok(
         'viewer@student.example'
       );
 
-      update public.members
+      update member.members
       set member_status = 'active',
           reviewed_at = now(),
           reviewed_by_user_id = 'test-admin',
           application_version = application_version + 1
       where member_id = '00000000-0000-4000-8000-000000000002';
 
-      update public.app_accounts
+      update member.app_accounts
       set member_id = '00000000-0000-4000-8000-000000000002'
       where user_id = 'test-viewer';
 
-      insert into public.member_directory_profiles (
+      insert into member.member_directory_profiles (
         member_id,
         display_name,
         skills,
@@ -95,7 +95,7 @@ select
 
 select throws_ok(
   $$
-    insert into public.members (
+    insert into member.members (
       member_id,
       registered_name,
       grade_id,
@@ -126,7 +126,7 @@ select lives_ok(
   $$
     do $body$
     begin
-      insert into public.members (
+      insert into member.members (
         member_id,
         registered_name,
         grade_id,
@@ -142,7 +142,7 @@ select lives_ok(
         'applicant@student.example'
       );
 
-      update public.app_accounts
+      update member.app_accounts
       set member_id = '00000000-0000-4000-8000-000000000001'
       where user_id = 'test-applicant';
     end
@@ -154,7 +154,7 @@ select lives_ok(
 select results_eq(
   $$
     select count(*)
-    from public.member_status_history
+    from member.member_status_history
     where member_id = '00000000-0000-4000-8000-000000000001'
   $$,
   array[1::bigint],
@@ -163,7 +163,7 @@ select results_eq(
 
 select throws_ok(
   $$
-    update public.members
+    update member.members
     set application_version = application_version + 2
     where member_id = '00000000-0000-4000-8000-000000000001'
   $$,
@@ -174,7 +174,7 @@ select throws_ok(
 
 select throws_ok(
   $$
-    update public.members
+    update member.members
     set member_status = 'active',
         reviewed_at = now(),
         reviewed_by_user_id = 'test-applicant',
@@ -183,7 +183,7 @@ select throws_ok(
   $$,
   '23514',
   'member.review is required to approve or reject a pending application with consistent review metadata',
-  'a regular app_rls actor cannot approve their own pending application'
+  'a regular member_app actor cannot approve their own pending application'
 );
 
 select
@@ -191,7 +191,7 @@ select
 
 select throws_ok(
   $$
-    insert into public.members (
+    insert into member.members (
       member_id, registered_name, grade_id, emergency_contact, student_id, student_email
     ) values (
       '00000000-0000-4000-8000-000000000003',
@@ -209,7 +209,7 @@ select throws_ok(
 
 select throws_ok(
   $$
-    insert into public.members (
+    insert into member.members (
       member_id, registered_name, grade_id, emergency_contact, student_id, student_email
     ) values (
       '00000000-0000-4000-8000-000000000004',
@@ -242,7 +242,7 @@ select lives_ok(
   $$
     do $body$
     begin
-      update public.members
+      update member.members
       set member_status = 'active',
           reviewed_at = now(),
           reviewed_by_user_id = 'test-admin',
@@ -250,7 +250,7 @@ select lives_ok(
           application_version = application_version + 1
       where member_id = '00000000-0000-4000-8000-000000000001';
 
-      insert into public.member_directory_profiles (
+      insert into member.member_directory_profiles (
         member_id,
         display_name,
         skills,
@@ -276,7 +276,7 @@ select lives_ok(
 select results_eq(
   $$
     select count(*)
-    from public.member_status_history
+    from member.member_status_history
     where member_id = '00000000-0000-4000-8000-000000000001'
   $$,
   array[2::bigint],
@@ -293,14 +293,14 @@ select results_eq(
 );
 
 select results_eq(
-  $$select count(*) from public.members$$,
+  $$select count(*) from member.members$$,
   array[1::bigint],
   'private member rows remain restricted to self for non-admin users'
 );
 
 select throws_ok(
   $$
-    update public.member_status_history
+    update member.member_status_history
     set reason = 'tampered'
     where member_id = '00000000-0000-4000-8000-000000000002'
   $$,
@@ -311,7 +311,7 @@ select throws_ok(
 
 select throws_ok(
   $$
-    insert into public.member_status_history (
+    insert into member.member_status_history (
       member_id, from_status, to_status, reason
     ) values (
       '00000000-0000-4000-8000-000000000002',
@@ -331,30 +331,35 @@ select
 -- The reviewer used to be protected by a foreign key. That key crossed into the
 -- authentication store and had to go, so the reviewer is now a snapshot:
 -- deleting the account succeeds and leaves the review record as written.
+-- member はログインの表を消せないので、community の権限で消す。
+set local role community_app;
 select lives_ok(
   $$delete from app_auth."user" where id = 'test-admin'$$,
   'a reviewer account can be deleted because the reviewer is only a snapshot'
 );
+set local role member_app;
 
 select is(
   (
     select reviewed_by_user_id
-    from public.members
+    from member.members
     where member_id = '00000000-0000-4000-8000-000000000002'
   ),
   'test-admin'::text,
   'deleting the reviewer account leaves the review snapshot untouched'
 );
 
+set local role community_app;
 select lives_ok(
   $$delete from app_auth."user" where id = 'test-applicant'$$,
   'deleting an authentication account does not rewrite immutable actor snapshots'
 );
+set local role member_app;
 
 select results_eq(
   $$
     select changed_by_user_id
-    from public.member_status_history
+    from member.member_status_history
     where member_id = '00000000-0000-4000-8000-000000000001'
       and changed_by_user_id = 'test-applicant'
   $$,

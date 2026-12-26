@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import * as schema from "../../../share/drizzle/schema";
+import * as authTables from "../../../share/drizzle/auth";
 import { AppContext } from "../core/types";
 import { Context } from "hono";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -13,7 +13,7 @@ export const getAuth = (c: Context<AppContext>, database?: AppDatabase) => {
     return betterAuth({
         database: drizzleAdapter(db, {
             provider: "pg",
-            schema: schema
+            schema: authTables
         }),
         secret: c.env.BETTER_AUTH_SECRET,
         baseURL: c.env.COMMUNITY_URL || "http://localhost:8787",

@@ -7,7 +7,7 @@ import {
     getMessageRoute,
     listMessagesRoute
 } from "./schema"
-import { eventMessages } from "../../../../share/drizzle/schema"
+import { eventMessages } from "../../../../share/drizzle/community"
 import { desc, eq } from "drizzle-orm"
 
 // ***** message *****

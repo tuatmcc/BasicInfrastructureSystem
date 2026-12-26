@@ -57,7 +57,7 @@
 	  {
 	    "binding": "HYPERDRIVE",
 	    "id": "b28287cdd8df4631b3f0b3014d36122a",
-	    "localConnectionString": "postgresql://app_runtime_login:password@localhost:5432/postgres"
+	    "localConnectionString": "postgresql://member_runtime:password@localhost:5432/postgres"
 	  }
 	]
 }

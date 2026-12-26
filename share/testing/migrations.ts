@@ -24,15 +24,15 @@ export const applyAsNewUser = async (
   await client.exec(`
     insert into app_auth."user" (id, name, email, email_verified, created_at, updated_at)
     values ('${userId}', '${userId}', '${userId}@example.test', true, now(), now());
-    insert into public.app_accounts (user_id) values ('${userId}');
+    insert into member.app_accounts (user_id) values ('${userId}');
 
     select set_config('app.current_user_id', '${userId}', false);
-    insert into public.members (
+    insert into member.members (
       member_id, registered_name, grade_id, emergency_contact, student_id, student_email
     ) values (
       '${memberId}', '${userId}', 1, 'contact', upper('${userId}'), '${userId}@student.example'
     );
-    update public.app_accounts set member_id = '${memberId}' where user_id = '${userId}';
+    update member.app_accounts set member_id = '${memberId}' where user_id = '${userId}';
   `)
 }
 
@@ -41,15 +41,15 @@ export const applyAsNewUser = async (
 export const promoteToAdmin = (client: TestDatabase, userId: string) =>
   client.exec(`
     select set_config('app.current_user_id', '', false);
-    insert into public.member_roles (member_id, role_key, granted_by_user_id)
-    select member_id, 'admin', 'operator:test' from public.app_accounts where user_id = '${userId}';
+    insert into member.member_roles (member_id, role_key, granted_by_user_id)
+    select member_id, 'admin', 'operator:test' from member.app_accounts where user_id = '${userId}';
   `)
 
 // 管理者が申請を承認する。基本ロール「部員」はデータベースが付ける。
 export const approveMember = (client: TestDatabase, adminUserId: string, memberId: string) =>
   client.exec(`
     select set_config('app.current_user_id', '${adminUserId}', false);
-    update public.members
+    update member.members
     set member_status = 'active',
         reviewed_at = now(),
         reviewed_by_user_id = '${adminUserId}',

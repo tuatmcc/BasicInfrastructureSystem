@@ -19,8 +19,8 @@ begin
 
   select count(*), min(identity.user_id)
     into matched_count, matched_user_id
-  from public.community_identities identity
-  join public.community_memberships membership
+  from community.community_identities identity
+  join community.community_memberships membership
     on membership.identity_id = identity.identity_id
   -- The authentication tables live in app_auth since the schema split.
   join app_auth.account auth_account
@@ -39,15 +39,15 @@ begin
   end if;
 
   -- Bootstrap is an operator-only grant; normal delegation is implemented in U-5.
-  insert into public.member_roles(member_id, role_key, granted_by_user_id)
+  insert into member.member_roles(member_id, role_key, granted_by_user_id)
   select member_id, 'admin', 'operator:initial-admin'
-  from public.app_accounts
+  from member.app_accounts
   where user_id = matched_user_id and member_id is not null
   on conflict do nothing;
 
   if not exists (
-    select 1 from public.app_accounts a
-    join public.member_roles mr on mr.member_id = a.member_id
+    select 1 from member.app_accounts a
+    join member.member_roles mr on mr.member_id = a.member_id
     where a.user_id = matched_user_id and mr.role_key = 'admin'
   ) then
     raise exception 'target user must submit a membership application before bootstrap';

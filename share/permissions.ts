@@ -1,7 +1,7 @@
 // The permissions the code actually checks.
 //
 // The database is where permissions live (docs/aidlc/components.md Q-2): a row
-// in public.permissions is what makes one exist, and roles reach them through
+// in member.permissions is what makes one exist, and roles reach them through
 // role_permissions. This list is not that source of truth — it is the subset the
 // application refers to by name, written down so the compiler can reject a
 // typo. Without it `can(user, 'member.readPrivate')` would be a string nobody

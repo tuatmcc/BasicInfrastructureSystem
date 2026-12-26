@@ -1,7 +1,7 @@
 import type { Context, Next } from 'hono'
 import { verify } from 'hono/jwt'
 import { lt } from 'drizzle-orm'
-import { usedPermissionCertificates } from '../../../share/drizzle/schema'
+import { usedPermissionCertificates } from '../../../share/drizzle/community'
 import {
   PERMISSION_CERTIFICATE_HEADER,
   PERMISSION_CERTIFICATE_KIND,
