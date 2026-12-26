@@ -31,7 +31,8 @@ export const verifyDiscordIdentityRoute = createRoute({
       description: 'Discord account and target guild membership verified',
       content: {
         'application/json': {
-          schema: verifiedDiscordIdentitySchema,
+          // 参加の証明書。入部を申請するとき、画面が member へ渡す（docs/aidlc/components.md 2.4）
+          schema: verifiedDiscordIdentitySchema.extend({ certificate: z.string() }).openapi('DiscordVerification'),
         },
       },
     },

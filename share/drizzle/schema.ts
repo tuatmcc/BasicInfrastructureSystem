@@ -319,6 +319,14 @@ export const usedPermissionCertificates = pgTable("used_permission_certificates"
 	index("used_permission_certificates_expires_at_idx").on(table.expiresAt),
 ])
 
+// 使い終わった、参加の証明書の番号。期限が切れたら消す（docs/aidlc/components.md 2.4）。
+export const usedMembershipCertificates = pgTable("used_membership_certificates", {
+	certificateId: uuid("certificate_id").primaryKey(),
+	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+}, (table) => [
+	index("used_membership_certificates_expires_at_idx").on(table.expiresAt),
+])
+
 // Roles and permissions (docs/aidlc/components.md section 3).
 //
 // A role belongs to a member, never to a login account, so someone who has not

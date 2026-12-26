@@ -3,9 +3,11 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { client } from '@/lib/client'
+import { client, communityClient } from '@/lib/client'
 import AdminMemberHeader from './AdminMemberHeader'
 import AdminMemberEditForm from './AdminMemberEditForm'
+import Field from './Field'
+import MemberDiscordSection from './MemberDiscordSection'
 import MemberRoleSection from './MemberRoleSection'
 import MemberStatusBadge from './MemberStatusBadge'
 import {
@@ -17,13 +19,8 @@ import {
   readMemberApiError,
   type AdminMemberDetail as AdminMemberDetailData,
 } from '../_lib/adminMemberUtils'
-
-const Field = ({ label, children, mono = false }: { label: string; children: React.ReactNode; mono?: boolean }) => (
-  <div>
-    <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">{label}</dt>
-    <dd className={`mt-1 break-words text-sm text-slate-900 dark:text-zinc-100 ${mono ? 'font-mono text-xs' : ''}`}>{children || '—'}</dd>
-  </div>
-)
+import { approveMember } from '../_lib/approveMember'
+import { useMemberIdentity } from '../_lib/useMemberIdentity'
 
 export default function AdminMemberDetail({ memberId }: { memberId: string }) {
   const queryClient = useQueryClient()
@@ -43,6 +40,9 @@ export default function AdminMemberDetail({ memberId }: { memberId: string }) {
     },
   })
 
+  // Discord の情報とログイン用メールは community が持つので、別に読む。取得できなくても部員の情報は出す
+  const { data: identity, error: identityError } = useMemberIdentity(memberId, member?.userId)
+
   const refreshAfterDecision = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: adminMemberQueryKey(memberId) }),
@@ -57,13 +57,11 @@ export default function AdminMemberDetail({ memberId }: { memberId: string }) {
     setNotice(null)
 
     try {
-      const response = await client.api.v0.member[':id'].approve.$post({
-        param: { id: memberId },
-        json: { expectedVersion: member.applicationVersion },
+      await approveMember({ memberClient: client, communityClient }, {
+        memberId,
+        userId: member.userId,
+        expectedVersion: member.applicationVersion,
       })
-      if (response.status !== 200) {
-        throw await readMemberApiError(response, '承認に失敗しました')
-      }
       setNotice('入部申請を承認しました。')
       await refreshAfterDecision()
     } catch (decisionFailure) {
@@ -71,7 +69,8 @@ export default function AdminMemberDetail({ memberId }: { memberId: string }) {
         ? '申請が別の操作で更新されました。最新状態を読み込みました。内容を確認してから再操作してください。'
         : decisionFailure instanceof Error ? decisionFailure.message : '承認に失敗しました。'
       setDecisionError(message)
-      if (decisionFailure instanceof MemberApiError && decisionFailure.status === 409) await refetch()
+      // 申請の内容だけでなく、確かめ直した Discord の参加の結果も変わっていることがある
+      await refreshAfterDecision()
     } finally {
       setDecision(null)
     }
@@ -169,7 +168,7 @@ export default function AdminMemberDetail({ memberId }: { memberId: string }) {
             <Field label="学年">{member.displayGrade}</Field>
             <Field label="学籍番号" mono>{member.studentId}</Field>
             <Field label="学生メール">{member.studentEmail}</Field>
-            <Field label="認証メール">{member.userEmail}</Field>
+            <Field label="認証メール">{identityError ? '取得できませんでした' : identity ? identity.accountEmail : '読み込んでいます…'}</Field>
             <Field label="緊急連絡先">{member.emergencyContact}</Field>
             <Field label="保険">{member.insurance ? '加入済み' : '未加入'}</Field>
             <Field label="アレルギー">{member.someAllergy ? '申告あり' : '申告なし'}</Field>
@@ -193,22 +192,7 @@ export default function AdminMemberDetail({ memberId }: { memberId: string }) {
         />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 className="font-bold text-slate-950 dark:text-white">Discord本人確認</h2>
-            {member.discord ? (
-              <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Username">{member.discord.username}</Field>
-                <Field label="表示名">{member.discord.providerDisplayName || '—'}</Field>
-                <Field label="サーバーニックネーム">{member.discord.nickname || '—'}</Field>
-                <Field label="Community ID" mono>{member.discord.communityId}</Field>
-                <Field label="Roles">{member.discord.roles.join(', ') || '—'}</Field>
-                <Field label="確認日時">{formatMemberDate(member.discord.verifiedAt)}</Field>
-                <Field label="最終照合">{formatMemberDate(member.discord.lastCheckedAt)}</Field>
-              </dl>
-            ) : (
-              <p className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">Discordの検証済み情報がありません。</p>
-            )}
-          </section>
+          <MemberDiscordSection identity={identity} hasError={identityError !== null} />
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
             <h2 className="font-bold text-slate-950 dark:text-white">公開プロフィール</h2>

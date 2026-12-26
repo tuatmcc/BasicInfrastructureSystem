@@ -3,12 +3,9 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { client } from '@/lib/client'
-import {
-  filterDirectoryEntries,
-  toSafeDirectoryEntry,
-  type DirectoryEntry,
-} from './directoryUtils'
+import { client, communityClient } from '@/lib/client'
+import { loadDirectory } from './directoryApi'
+import { filterDirectoryEntries, type DirectoryEntry } from './directoryUtils'
 
 const DirectoryCard = ({ entry }: { entry: DirectoryEntry }) => (
   <article className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
@@ -61,19 +58,15 @@ const DirectoryCard = ({ entry }: { entry: DirectoryEntry }) => (
       )}
     </div>
 
-    {entry.communities.length > 0 && (
+    {entry.community && (
       <div className="mt-auto pt-5">
         <div className="border-t border-slate-100 pt-4 dark:border-zinc-800">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Community</p>
-          <div className="mt-2 space-y-2">
-            {entry.communities.map((community) => (
-              <div key={`${community.provider}:${community.communityId}`} className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
-                <span className="font-semibold capitalize">{community.provider}</span>
-                {community.nickname && <span>{community.nickname}</span>}
-                {community.roles.map((role) => (
-                  <span key={role} className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">{role}</span>
-                ))}
-              </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
+            <span className="font-semibold capitalize">{entry.community.provider}</span>
+            {entry.community.nickname && <span>{entry.community.nickname}</span>}
+            {entry.community.roles.map((role) => (
+              <span key={role} className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">{role}</span>
             ))}
           </div>
         </div>
@@ -84,24 +77,12 @@ const DirectoryCard = ({ entry }: { entry: DirectoryEntry }) => (
 
 export default function MemberDirectoryPage() {
   const [query, setQuery] = useState('')
-  const { data: entries = [], isLoading, error, refetch } = useQuery({
+  const { data: directory, isLoading, error, refetch } = useQuery({
     queryKey: ['member-directory'],
-    queryFn: async () => {
-      const response = await client.api.v0.member.directory.$get()
-      const status = response.status as number
-      if (status === 403) {
-        throw new Error('部員台帳は承認済みの部員だけが閲覧できます。')
-      }
-      if (!response.ok) {
-        throw new Error(`部員台帳の取得に失敗しました: ${status}`)
-      }
-
-      const payload = await response.json()
-      return payload.map((entry) => toSafeDirectoryEntry(entry))
-    },
+    queryFn: () => loadDirectory({ memberClient: client, communityClient }),
   })
 
-  const filteredEntries = filterDirectoryEntries(entries, query)
+  const filteredEntries = filterDirectoryEntries(directory?.entries ?? [], query)
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 text-slate-800 dark:bg-zinc-950 dark:text-zinc-100 md:px-8">
@@ -132,6 +113,12 @@ export default function MemberDirectoryPage() {
             className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-zinc-700 dark:bg-zinc-950 dark:focus:border-blue-500 dark:focus:ring-blue-950"
           />
         </section>
+
+        {directory && !directory.communityAvailable && (
+          <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+            Discordのニックネームとロールを取得できませんでした。今は、Discordの情報では検索できません。
+          </p>
+        )}
 
         {isLoading ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">台帳を読み込んでいます…</div>

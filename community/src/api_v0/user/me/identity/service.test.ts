@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { decode } from 'hono/jwt';
 import { CommunityProviderError } from '../../../../lib/community/error';
 import { createVerifyDiscordIdentityService } from './service';
 
@@ -48,7 +49,7 @@ const asJsonResponse = (response: unknown): JsonResponse => response as JsonResp
 const createContext = (community: {
   getGuildMembership(userId: string): Promise<typeof guildMembership>;
 }) => ({
-  env: { DISCORD_GUILD_ID: '223456789012345678' },
+  env: { DISCORD_GUILD_ID: '223456789012345678', JWT_SECRET: 'jwt-secret-that-is-long-enough-for-the-test' },
   req: { raw: new Request('https://api.example.com/api/v0/user/me/identities/discord/verify') },
   get: (key: string) => {
     if (key === 'appUser') return appUser;
@@ -105,7 +106,14 @@ test('Discord identity verification correlates OAuth and guild identities before
     },
   }) as never, async () => {});
 
-  assert.deepEqual(response, { body: persisted, status: 200 });
+  const { body, status } = asJsonResponse(response);
+  const { certificate, ...identity } = body as { certificate: string };
+  assert.equal(status, 200);
+  assert.deepEqual(identity, persisted);
+  // 確かめた本人の証明書で、名簿の最初の表示名はサーバーでのニックネーム
+  const { payload } = decode(certificate);
+  assert.equal(payload.sub, appUser.id);
+  assert.equal(payload.displayName, guildMembership.nickname);
   assert.deepEqual(persistedInputs, [{
     appUserId: appUser.id,
     linkedAccount,

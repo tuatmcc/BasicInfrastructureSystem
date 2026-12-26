@@ -5,7 +5,6 @@ import {
   and,
   desc,
   eq,
-  inArray,
   isNull,
   or,
   sql,
@@ -17,11 +16,11 @@ import {
   memberDirectoryProfiles,
   members,
   memberStatusHistory,
-  user,
 } from '../../../../share/drizzle/schema'
 import type { AppContext } from '../../core/types'
 import { conflictFromDatabase } from '../../core/database-errors'
-import type { AppTransaction, RlsDatabase } from '../../core/db'
+import type { AppTransaction } from '../../core/db'
+import { membershipCertificateInvalid, redeemMembershipCertificate } from '../../core/membership-certificate'
 import {
   approveMemberRoute,
   getAdminMemberRoute,
@@ -33,20 +32,7 @@ import {
   updateAdminMemberRoute,
   updateMemberRoute,
 } from './schema'
-import {
-  chooseInitialDisplayName,
-  DiscordIdentityMissingError,
-  DiscordMemberNotFoundError,
-  DiscordVerificationUpstreamError,
-  isMembershipEvidenceFresh,
-  readDiscordMembershipEvidence,
-  readDiscordMembershipEvidenceMap,
-  refreshDiscordMembershipEvidence,
-  resolveEvidenceMaxAgeMilliseconds,
-  type DiscordMembershipEvidence,
-} from './verification'
 
-type Database = RlsDatabase
 type QueryDatabase = AppTransaction
 type MemberStatus = 'pending' | 'active' | 'rejected' | 'withdrawn'
 
@@ -107,21 +93,7 @@ const loadMemberRow = async (db: QueryDatabase, memberId: string) => {
   return row ?? null
 }
 
-const toDiscordResponse = (evidence: DiscordMembershipEvidence | null) => {
-  if (!evidence) return null
-  return {
-    username: evidence.username,
-    providerDisplayName: evidence.providerDisplayName,
-    avatarUrl: evidence.avatarUrl,
-    communityId: evidence.communityId,
-    nickname: evidence.nickname,
-    roles: evidence.roles,
-    verifiedAt: evidence.verifiedAt,
-    lastCheckedAt: evidence.lastCheckedAt,
-  }
-}
-
-const toMemberResponse = (row: MemberRow, evidence: DiscordMembershipEvidence | null) => ({
+const toMemberResponse = (row: MemberRow) => ({
   memberId: row.memberId,
   name: row.name,
   grade: row.grade,
@@ -147,40 +119,16 @@ const toMemberResponse = (row: MemberRow, evidence: DiscordMembershipEvidence | 
     bio: row.bio as string,
     directoryVisible: row.directoryVisible as boolean,
   } : null,
-  discord: toDiscordResponse(evidence),
 })
 
-// The account email belongs to the authentication store. It is looked up by id
-// instead of joined, so it becomes a remote call if that store moves to its own
-// database.
-const readAuthEmails = async (db: QueryDatabase, userIds: string[]) => {
-  if (userIds.length === 0) return new Map<string, string>()
-  const rows = await db
-    .select({ id: user.id, email: user.email })
-    .from(user)
-    .where(inArray(user.id, userIds))
-  return new Map(rows.map(row => [row.id, row.email]))
-}
-
-const toAdminMemberResponse = (
-  row: MemberRow,
-  evidence: DiscordMembershipEvidence | null,
-  userEmail: string,
-) => ({
-  ...toMemberResponse(row, evidence),
+const toAdminMemberResponse = (row: MemberRow) => ({
+  ...toMemberResponse(row),
   userId: row.userId,
-  userEmail,
 })
 
 const setPrivateNoStore = (c: Context<AppContext>) => {
   c.header('Cache-Control', 'private, no-store, max-age=0')
   c.header('Pragma', 'no-cache')
-}
-
-const requireGuildId = (c: Context<AppContext>) => {
-  const guildId = c.env.DISCORD_GUILD_ID?.trim()
-  if (!guildId) throw new Error('DISCORD_GUILD_ID is not configured')
-  return guildId
 }
 
 const normalizeApplication = (input: {
@@ -257,36 +205,22 @@ const decodeCursor = (value: string) => {
   }
 }
 
-const loadResponseForMember = async (db: QueryDatabase, memberId: string, guildId: string) => {
-  const row = await loadMemberRow(db, memberId)
-  if (!row) return null
-  const evidence = await readDiscordMembershipEvidence(db, row.userId, guildId)
-  return { row, evidence }
-}
-
 export const joinMemberService: RouteHandler<typeof joinMemberRoute, AppContext> = async (c) => {
   setPrivateNoStore(c)
   const appUser = c.get('appUser')
   if (!appUser) return c.json({ error: 'Unauthorized', code: 'unauthorized' }, 401)
 
   const db = c.get('db')
-  const guildId = requireGuildId(c)
-  const evidence = await db.transaction((tx) => readDiscordMembershipEvidence(tx, appUser.id, guildId))
-  if (!evidence) {
-    return c.json({
-      error: 'A verified Discord identity and target-guild membership are required',
-      code: 'discord_membership_required',
-    }, 409)
-  }
-  const evidenceMaxAge = resolveEvidenceMaxAgeMilliseconds(c.env.MEMBERSHIP_EVIDENCE_MAX_AGE_SECONDS)
-  if (!isMembershipEvidenceFresh(evidence, new Date(), evidenceMaxAge)) {
-    return c.json({
-      error: 'Discord membership evidence is stale; verify the target guild again',
-      code: 'discord_membership_stale',
-    }, 409)
-  }
-
   const body = c.req.valid('json')
+  // コミュニティに参加していることは、community が発行した証明書で確かめる
+  const certificate = await redeemMembershipCertificate({
+    db,
+    secret: c.env.JWT_SECRET,
+    token: body.membershipCertificate,
+    userId: appUser.id,
+  })
+  if (!certificate) return c.json(membershipCertificateInvalid, 428)
+
   const application = normalizeApplication(body)
 
   try {
@@ -339,7 +273,7 @@ export const joinMemberService: RouteHandler<typeof joinMemberRoute, AppContext>
       })
 
       if (!updated) throw new MemberLinkConflictError()
-      return c.json(toMemberResponse(updated, evidence), 200)
+      return c.json(toMemberResponse(updated), 200)
     }
 
     const memberId = crypto.randomUUID()
@@ -362,7 +296,7 @@ export const joinMemberService: RouteHandler<typeof joinMemberRoute, AppContext>
     })
 
     if (!created) throw new MemberLinkConflictError()
-    return c.json(toMemberResponse(created, evidence), 201)
+    return c.json(toMemberResponse(created), 201)
   } catch (error) {
     if (error instanceof MemberVersionConflictError || error instanceof MemberLinkConflictError) {
       return c.json({ error: 'Application version conflict', code: 'version_conflict' }, 409)
@@ -380,12 +314,11 @@ export const getMemberService: RouteHandler<typeof getMemberRoute, AppContext> =
     return c.json({ error: 'No membership application exists', code: 'application_not_found' }, 404)
   }
 
-  const guildId = requireGuildId(c)
-  const result = await c.get('db').transaction((tx) => loadResponseForMember(tx, appUser.memberId as string, guildId))
-  if (!result) {
+  const row = await c.get('db').transaction((tx) => loadMemberRow(tx, appUser.memberId as string))
+  if (!row) {
     return c.json({ error: 'Membership application was not found', code: 'application_not_found' }, 404)
   }
-  return c.json(toMemberResponse(result.row, result.evidence), 200)
+  return c.json(toMemberResponse(row), 200)
 }
 
 const applicationIdentityKeys = ['name', 'studentId', 'studentEmail'] as const
@@ -399,7 +332,6 @@ export const updateMemberService: RouteHandler<typeof updateMemberRoute, AppCont
   }
 
   const db = c.get('db')
-  const guildId = requireGuildId(c)
   const current = await db.transaction((tx) => loadMemberRow(tx, appUser.memberId as string))
   if (!current) {
     return c.json({ error: 'Membership application was not found', code: 'application_not_found' }, 404)
@@ -494,8 +426,7 @@ export const updateMemberService: RouteHandler<typeof updateMemberRoute, AppCont
     })
 
     if (!updated) throw new MemberLinkConflictError()
-    const evidence = await db.transaction((tx) => readDiscordMembershipEvidence(tx, appUser.id, guildId))
-    return c.json(toMemberResponse(updated, evidence), 200)
+    return c.json(toMemberResponse(updated), 200)
   } catch (error) {
     if (error instanceof MemberVersionConflictError) {
       const latest = await db.transaction((tx) => loadMemberRow(tx, current.memberId))
@@ -513,6 +444,7 @@ export const updateMemberService: RouteHandler<typeof updateMemberRoute, AppCont
 
 type DirectoryEntryRow = {
   memberId: string
+  userId: string | null
   displayName: string
   gradeCode: string
   displayGrade: string
@@ -520,7 +452,6 @@ type DirectoryEntryRow = {
   interests: string[]
   currentActivities: string
   bio: string
-  communities: Array<{ provider: string; communityId: string; nickname: string | null; roles: string[] }> | string
 }
 
 export const getDirectoryService: RouteHandler<typeof getDirectoryRoute, AppContext> = async (c) => {
@@ -549,22 +480,19 @@ export const getDirectoryService: RouteHandler<typeof getDirectoryRoute, AppCont
   const result = await db.transaction((tx) => tx.execute(sql<DirectoryEntryRow>`
     select
       member_id as "memberId",
+      user_id as "userId",
       display_name as "displayName",
       grade_code as "gradeCode",
       display_grade as "displayGrade",
       skills,
       interests,
       current_activities as "currentActivities",
-      bio,
-      communities
+      bio
     from app_api.member_directory_entries
     order by display_name, member_id
   `))
   const rawRows = ((result as unknown as { rows?: DirectoryEntryRow[] }).rows ?? result) as DirectoryEntryRow[]
-  return c.json(rawRows.map(row => ({
-    ...row,
-    communities: typeof row.communities === 'string' ? JSON.parse(row.communities) : row.communities,
-  })), 200)
+  return c.json(rawRows, 200)
 }
 
 export const listAdminMembersService: RouteHandler<typeof listAdminMembersRoute, AppContext> = async (c) => {
@@ -587,35 +515,16 @@ export const listAdminMembersService: RouteHandler<typeof listAdminMembersRoute,
   }
 
   const db = c.get('db')
-  const guildId = requireGuildId(c)
-  // The page and its evidence are read in one transaction: both are pure reads,
-  // so a member cannot change status between the two queries.
-  const { pageRows, hasNextPage, evidenceByUserId, emailByUserId } = await db.transaction(async (tx) => {
-    const rows = await selectMemberRows(
-      tx,
-      conditions.length ? and(...conditions) : undefined,
-      limit + 1,
-    )
-    const overflows = rows.length > limit
-    const page = overflows ? rows.slice(0, limit) : rows
-    return {
-      pageRows: page,
-      hasNextPage: overflows,
-      evidenceByUserId: await readDiscordMembershipEvidenceMap(
-        tx,
-        page.map(row => row.userId),
-        guildId,
-      ),
-      emailByUserId: await readAuthEmails(tx, page.map(row => row.userId)),
-    }
-  })
+  const rows = await db.transaction((tx) => selectMemberRows(
+    tx,
+    conditions.length ? and(...conditions) : undefined,
+    limit + 1,
+  ))
+  const hasNextPage = rows.length > limit
+  const pageRows = hasNextPage ? rows.slice(0, limit) : rows
 
   return c.json({
-    items: pageRows.map(row => toAdminMemberResponse(
-      row,
-      evidenceByUserId.get(row.userId) ?? null,
-      emailByUserId.get(row.userId) ?? '',
-    )),
+    items: pageRows.map(toAdminMemberResponse),
     nextCursor: hasNextPage && pageRows.length > 0 ? encodeCursor(pageRows[pageRows.length - 1]) : null,
   }, 200)
 }
@@ -628,7 +537,6 @@ export const getAdminMemberService: RouteHandler<typeof getAdminMemberRoute, App
   }
 
   const db = c.get('db')
-  const guildId = requireGuildId(c)
   // One transaction: these are pure reads with no external call between them, so
   // the response is also built from a single consistent snapshot.
   const detail = await db.transaction(async (tx) => {
@@ -636,8 +544,6 @@ export const getAdminMemberService: RouteHandler<typeof getAdminMemberRoute, App
     if (!row) return null
     return {
       row,
-      evidence: await readDiscordMembershipEvidence(tx, row.userId, guildId),
-      email: (await readAuthEmails(tx, [row.userId])).get(row.userId) ?? '',
       history: await tx
         .select({
           fromStatus: memberStatusHistory.fromStatus,
@@ -652,10 +558,10 @@ export const getAdminMemberService: RouteHandler<typeof getAdminMemberRoute, App
     }
   })
   if (!detail) return c.json({ error: 'Member was not found', code: 'member_not_found' }, 404)
-  const { row, evidence, history, email } = detail
+  const { row, history } = detail
 
   return c.json({
-    ...toAdminMemberResponse(row, evidence, email),
+    ...toAdminMemberResponse(row),
     statusHistory: history.map(item => ({
       ...item,
       fromStatus: item.fromStatus as MemberStatus | null,
@@ -664,14 +570,7 @@ export const getAdminMemberService: RouteHandler<typeof getAdminMemberRoute, App
   }, 200)
 }
 
-export type ApproveMemberServiceOptions = {
-  now?: () => Date
-  fetchImpl?: typeof fetch
-}
-
-export const createApproveMemberService = (
-  options: ApproveMemberServiceOptions = {},
-): RouteHandler<typeof approveMemberRoute, AppContext> => async (c) => {
+export const approveMemberService: RouteHandler<typeof approveMemberRoute, AppContext> = async (c) => {
   setPrivateNoStore(c)
   const appUser = c.get('appUser')
   if (!can(appUser.permissions, "member.review")) {
@@ -683,7 +582,7 @@ export const createApproveMemberService = (
 
   const db = c.get('db')
   const memberId = c.req.valid('param').id
-  const { expectedVersion } = c.req.valid('json')
+  const { expectedVersion, membershipCertificate } = c.req.valid('json')
   const current = await db.transaction((tx) => loadMemberRow(tx, memberId))
   if (!current) return c.json({ error: 'Application was not found', code: 'application_not_found' }, 404)
   if (current.memberStatus !== 'pending' || current.applicationVersion !== expectedVersion) {
@@ -694,57 +593,18 @@ export const createApproveMemberService = (
     }, 409)
   }
 
-  const guildId = requireGuildId(c)
-  const discordToken = c.env.DISCORD_TOKEN?.trim()
-  if (!discordToken) throw new Error('DISCORD_TOKEN is not configured')
-  const now = options.now?.() ?? new Date()
-  const maxAge = resolveEvidenceMaxAgeMilliseconds(c.env.MEMBERSHIP_EVIDENCE_MAX_AGE_SECONDS)
-  try {
-    // Discord I/O and cache synchronization deliberately happen before the
-    // approval transaction, so no database row lock is held across the network.
-    await refreshDiscordMembershipEvidence({
-      db,
-      userId: current.userId,
-      communityId: guildId,
-      token: discordToken,
-      now,
-      fetchImpl: options.fetchImpl,
-    })
-  } catch (error) {
-    if (error instanceof DiscordIdentityMissingError || error instanceof DiscordMemberNotFoundError) {
-      return c.json({
-        error: 'Verified target-guild membership is required at approval time',
-        code: 'discord_membership_required',
-        currentVersion: current.applicationVersion,
-      }, 409)
-    }
-    if (error instanceof DiscordVerificationUpstreamError) {
-      return c.json({
-        error: 'Discord verification service is unavailable',
-        code: 'discord_verification_unavailable',
-      }, 502)
-    }
-    throw error
-  }
+  // 申請した人が今もコミュニティに参加していることは、community が発行した証明書で確かめる
+  const certificate = await redeemMembershipCertificate({
+    db,
+    secret: c.env.JWT_SECRET,
+    token: membershipCertificate,
+    userId: current.userId,
+  })
+  if (!certificate) return c.json(membershipCertificateInvalid, 428)
 
-  const evidence = await db.transaction((tx) => readDiscordMembershipEvidence(tx, current.userId, guildId))
-  if (!evidence) {
-    return c.json({
-      error: 'Verified target-guild membership is required at approval time',
-      code: 'discord_membership_required',
-      currentVersion: current.applicationVersion,
-    }, 409)
-  }
-  if (!isMembershipEvidenceFresh(evidence, now, maxAge)) {
-    return c.json({
-      error: 'Discord membership evidence is stale',
-      code: 'discord_membership_stale',
-      currentVersion: current.applicationVersion,
-    }, 409)
-  }
-
+  const now = new Date()
+  const { displayName } = certificate
   try {
-    const displayName = chooseInitialDisplayName(evidence)
     await db.transaction(async (tx) => {
       await writeMemberRow(tx, {
         memberId,
@@ -794,16 +654,10 @@ export const createApproveMemberService = (
     throw error
   }
 
-  const approved = await db.transaction(async (tx) => {
-    const row = await loadMemberRow(tx, memberId)
-    if (!row) return null
-    return { row, email: (await readAuthEmails(tx, [row.userId])).get(row.userId) ?? '' }
-  })
+  const approved = await db.transaction((tx) => loadMemberRow(tx, memberId))
   if (!approved) throw new Error('Approved member could not be reloaded')
-  return c.json(toAdminMemberResponse(approved.row, evidence, approved.email), 200)
+  return c.json(toAdminMemberResponse(approved), 200)
 }
-
-export const approveMemberService = createApproveMemberService()
 
 const adminProfileKeys = [
   'displayName',
@@ -917,13 +771,9 @@ export const updateAdminMemberService: RouteHandler<typeof updateAdminMemberRout
     throw error
   }
 
-  const result = await db.transaction(async (tx) => {
-    const loaded = await loadResponseForMember(tx, memberId, requireGuildId(c))
-    if (!loaded) return null
-    return { ...loaded, email: (await readAuthEmails(tx, [loaded.row.userId])).get(loaded.row.userId) ?? '' }
-  })
+  const result = await db.transaction((tx) => loadMemberRow(tx, memberId))
   if (!result) throw new Error('Updated member could not be reloaded')
-  return c.json(toAdminMemberResponse(result.row, result.evidence, result.email), 200)
+  return c.json(toAdminMemberResponse(result), 200)
 }
 
 export const rejectMemberService: RouteHandler<typeof rejectMemberRoute, AppContext> = async (c) => {
@@ -977,11 +827,7 @@ export const rejectMemberService: RouteHandler<typeof rejectMemberRoute, AppCont
     throw error
   }
 
-  const result = await db.transaction(async (tx) => {
-    const loaded = await loadResponseForMember(tx, memberId, requireGuildId(c))
-    if (!loaded) return null
-    return { ...loaded, email: (await readAuthEmails(tx, [loaded.row.userId])).get(loaded.row.userId) ?? '' }
-  })
+  const result = await db.transaction((tx) => loadMemberRow(tx, memberId))
   if (!result) throw new Error('Rejected member could not be reloaded')
-  return c.json(toAdminMemberResponse(result.row, result.evidence, result.email), 200)
+  return c.json(toAdminMemberResponse(result), 200)
 }

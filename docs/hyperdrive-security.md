@@ -77,7 +77,7 @@ that are not also in `wrangler.jsonc`, so re-check after any deploy.
 | `JWT_SECRET` | signs the app token | verifies it | verifies it in middleware |
 | `BETTER_AUTH_SECRET` | yes | — | — |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | yes | — | — |
-| `DISCORD_TOKEN` / `DISCORD_GUILD_ID` | yes | yes | — |
+| `DISCORD_TOKEN` / `DISCORD_GUILD_ID` | yes | — | — |
 | `COMMUNITY_URL` / `FRONTEND_URL` | yes | yes | — |
 | `COOKIE_DOMAIN` | yes | — | — |
 
@@ -85,10 +85,10 @@ that are not also in `wrangler.jsonc`, so re-check after any deploy.
 `middleware.ts` verifies the token to route admins; without it every request
 throws, redirects to `/login`, and bounces back into a redirect loop.
 
-`member` needs `DISCORD_TOKEN` and `DISCORD_GUILD_ID` because it re-verifies
-guild membership when an application is submitted and again when it is
-approved. A deployment that predates that behaviour will not have them, and the
-join endpoint answers 500 until they are set.
+Discord に問い合わせるのは `community` だけなので、`member` に `DISCORD_TOKEN` と
+`DISCORD_GUILD_ID` は要らない。入部の申請と承認のとき、`member` は `community` が
+発行した参加の証明書を `JWT_SECRET` で確かめる（`docs/aidlc/components.md` 2.4）。
+以前に設定した値が残っていれば、`npx wrangler secret delete` で消す。
 
 `DATABASE_URL` is only a fallback for the Hyperdrive binding. Leave it unset in
 production rather than holding credentials that would bypass the dedicated

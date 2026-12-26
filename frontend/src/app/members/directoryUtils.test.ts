@@ -11,17 +11,18 @@ const directoryEntry: DirectoryEntry = {
   interests: ['耐久レース'],
   currentActivities: '大会運営',
   bio: 'Webと車両を担当しています。',
-  communities: [{
+  community: {
     provider: 'discord',
     communityId: 'guild-1',
     nickname: 'fox-driver',
     roles: ['member', 'developer'],
-  }],
+  },
 }
 
 test('toSafeDirectoryEntry strips private fields even if a response grows them', () => {
   const safe = toSafeDirectoryEntry({
     ...directoryEntry,
+    userId: 'user-1',
     studentId: 'S1234567',
     studentEmail: 'private@example.edu',
     emergencyContact: '090-0000-0000',
@@ -30,7 +31,7 @@ test('toSafeDirectoryEntry strips private fields even if a response grows them',
 
   assert.deepEqual(Object.keys(safe).sort(), [
     'bio',
-    'communities',
+    'community',
     'currentActivities',
     'displayGrade',
     'displayName',

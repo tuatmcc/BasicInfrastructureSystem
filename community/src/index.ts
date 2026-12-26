@@ -30,6 +30,7 @@ const app = new OpenAPIHono<AppContext>()
   .use('/api/v0/*', authMiddleware)
   // 権限の要る API。/api/v0/user は本人のことだけを扱うので、ログインしていれば使える
   .use('/api/v0/message/*', permissionCertificateMiddleware)
+  .use('/api/v0/identity/*', permissionCertificateMiddleware)
   
   .get('/health', (c: any): Response => c.json({ status: 'ok' }))
   .get('doc', (c: any): Response => {

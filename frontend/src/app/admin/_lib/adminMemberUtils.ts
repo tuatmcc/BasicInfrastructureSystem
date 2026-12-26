@@ -10,17 +10,6 @@ export type DirectoryProfile = {
   directoryVisible: boolean
 }
 
-export type DiscordEvidence = {
-  username: string
-  providerDisplayName: string | null
-  avatarUrl: string | null
-  communityId: string
-  nickname: string | null
-  roles: string[]
-  verifiedAt: string
-  lastCheckedAt: string
-}
-
 export type AdminMember = {
   memberId: string
   name: string
@@ -40,9 +29,7 @@ export type AdminMember = {
   createdAt: string
   updatedAt: string
   directoryProfile: DirectoryProfile | null
-  discord: DiscordEvidence | null
   userId: string
-  userEmail: string
 }
 
 export type MemberStatusHistory = {

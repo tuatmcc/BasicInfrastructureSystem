@@ -50,10 +50,10 @@ community は所有しない。必要な情報は、画面から渡される（2
 | ~~1~~ | community → member | リクエストごとに権限を調べる | **解消**。権限の証明書（2.4） |
 | ~~2~~ | community → member | リアクション一覧に在籍者の情報を出す | **解消**。画面で組み合わせる（2.3） |
 | ~~3~~ | community → member | ログイン時に `app_accounts` を作り、在籍状態を読む | **解消**。member が行う（2.5） |
-| 4 | member → community | Discord の在籍情報を読む（申請・一覧・詳細） | 申請は参加の証明書（2.4）、表示は画面で組み合わせる（2.3） |
-| 5 | member → community | 承認時に Discord へ問い合わせ、結果を書き込む | community が確かめ、参加の証明書を出す（2.4） |
-| 6 | member → community | 名簿のビュー（`app_api.member_directory_entries`）が community の表を結合している | 画面で組み合わせる（2.3） |
-| 7 | member → 認証 | ログイン用メールを読む | 画面で組み合わせる（2.3） |
+| ~~4~~ | member → community | Discord の在籍情報を読む（申請・一覧・詳細） | **解消**。申請は参加の証明書（2.4）、表示は画面で組み合わせる（2.3） |
+| ~~5~~ | member → community | 承認時に Discord へ問い合わせ、結果を書き込む | **解消**。community が確かめ、参加の証明書を出す（2.4） |
+| ~~6~~ | member → community | 名簿のビュー（`app_api.member_directory_entries`）が community の表を結合している | **解消**。画面で組み合わせる（2.3） |
+| ~~7~~ | member → 認証 | ログイン用メールを読む | **解消**。画面で組み合わせる（2.3） |
 
 member が `app_auth.session` を読む越境は、U-11 で扱う（7章）。
 
@@ -65,7 +65,8 @@ member が `app_auth.session` を読む越境は、U-11 で扱う（7章）。
 2. 画面が member に、そのユーザー ID の一覧を渡す → **在籍者だけ**の情報が返る（`requirements.md` FR-3.2）
 3. 画面で合わせて表示する。member から返らなかった人は「未登録」とする
 
-部員一覧・部員詳細・名簿に出す Discord の情報とログイン用メールも、同じ形にする。
+部員詳細に出す Discord の情報とログイン用メール、名簿に出すニックネームとロールも、同じ形にする。
+部員一覧には、どちらも表示していないので、足さない。
 
 **片方から取得できなかったときは「取得できませんでした」と出し、「未登録」とは表示しない。** その間は CSV も出力できないようにする。
 空の結果に見せると、全員が「未登録」の資料を正しいと思って提出しかねない。
@@ -113,12 +114,13 @@ Discord に問い合わせるのは community だけになる。member は Disco
 | member | 自分の権限と在籍状態を返す（`GET /member/me/permission`） | ログインだけ |
 | member | 自分の権限の証明書を発行する（`POST /member/me/permission/certificate`） | ログインだけ |
 | member | 指定した人のうち、在籍者の情報を返す（`POST /member/active/search`） | `reaction.read` |
-| community | 自分の Discord の参加を確かめ、証明書を発行する | ログインだけ |
-| community | 指定した人の Discord の参加を確かめ、証明書を発行する | `member.review` |
-| community | 指定した人の Discord の情報を返す | `member.read_public` |
-| community | 指定した人のログイン用メールを返す | `member.read_private` |
+| community | 自分の Discord の参加を確かめ、証明書を発行する（`POST /user/me/identities/discord/verify`） | ログインだけ |
+| community | 指定した人の Discord の参加を確かめ、証明書を発行する（`POST /identity/{userId}/verify`） | `member.review` |
+| community | 指定した人たちの、サーバーでのニックネームとロールを返す（`POST /identity/search`） | `member.read_public` |
+| community | 指定した人の Discord の確認結果と、ログイン用メールを返す（`GET /identity/{userId}`） | `member.read_private` |
 
-- ログイン用メールを Discord の情報と分けるのは、一般部員が見る名簿の処理にメールを渡さないため（C-3）
+- community の 2 つの読み取りは、誰に見せてよいかで分ける。一般部員が見る名簿の処理（`search`）には、メールもユーザー名も確認日時も渡さない（C-3）
+- `search` は、ユーザー ID を知っていれば、名簿に公開していない人のニックネームとロールも取れる。どちらも Discord サーバーにいれば見えるので、受け入れる
 - リアクション一覧には、ログイン用メールを出さない（2026-12-26 改訂）。見るには `member.read_private` が要り、一覧の目的（連絡と大学への提出）には学生メールで足りる
 - 在籍者の情報の API は、リアクションした人に限らず、ユーザー ID を知っていれば取れる。`reaction.read` は個人情報を扱ってよい人にだけ付ける
 - 名簿の応答に認証のユーザー ID を加える。画面が Discord の情報と合わせるために使う。個人を特定する情報ではない

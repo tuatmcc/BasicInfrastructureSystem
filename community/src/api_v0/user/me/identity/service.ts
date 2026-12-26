@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { RouteHandler } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import {
   account,
   communityIdentities,
@@ -8,6 +9,8 @@ import {
 } from '../../../../../../share/drizzle/schema';
 import type { AppContext } from '../../../../core/types';
 import { getAuth } from '../../../../auth/better-auth';
+import { chooseDisplayName, issueMembershipCertificate } from '../../../../core/membership-certificate';
+import { isDiscordUnknownMember } from '../../../../lib/community/discord/error';
 import { CommunityProviderError } from '../../../../lib/community/error';
 import { getCurrentDiscordUser } from '../../../../lib/community/discord/oauth';
 import type {
@@ -173,22 +176,14 @@ const defaultDependencies: VerificationDependencies = {
 
 const errorBody = (code: string, message: string) => ({ code, message });
 
-const isUniqueViolation = (error: unknown): boolean => (
-  typeof error === 'object'
-  && error !== null
-  && 'code' in error
-  && error.code === '23505'
-);
-
-const isDiscordUnknownMember = (error: unknown): error is CommunityProviderError => {
-  if (!(error instanceof CommunityProviderError) || error.status !== 404) {
-    return false;
-  }
-
-  return typeof error.details === 'object'
-    && error.details !== null
-    && 'code' in error.details
-    && error.details.code === 10007;
+// 23505 は PostgreSQL の「一意の決まりに反した（同じ値がすでにある）」
+const isUniqueViolation = (error: unknown): boolean => {
+  // Drizzle は、データベースのエラーを DrizzleQueryError で包んで投げる。元のエラーは cause に入っている。
+  const original = error instanceof DrizzleQueryError ? error.cause : error;
+  return typeof original === 'object'
+    && original !== null
+    && 'code' in original
+    && original.code === '23505';
 };
 
 export const createVerifyDiscordIdentityService = (
@@ -285,7 +280,11 @@ export const createVerifyDiscordIdentityService = (
         throw new Error('Verified Discord membership was not persisted');
       }
 
-      return c.json(result, 200);
+      const certificate = await issueMembershipCertificate({
+        userId: appUser.id,
+        displayName: chooseDisplayName({ ...result, nickname: result.membership.nickname }),
+      }, c.env.JWT_SECRET);
+      return c.json({ ...result, certificate }, 200);
     } catch (error) {
       if (isDiscordUnknownMember(error)) {
         try {
