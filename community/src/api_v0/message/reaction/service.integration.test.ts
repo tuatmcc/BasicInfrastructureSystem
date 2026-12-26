@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { applyMigrations } from '../../../../share/testing/migrations';
-import { createRlsDatabase } from '../../core/db';
-import { getMessageReactionsService } from './service';
+import { Hono } from 'hono';
+import { applyMigrations } from '../../../../../share/testing/migrations';
+import { createRlsDatabase } from '../../../core/db';
+import type { AppContext } from '../../../core/types';
+import { messageRouter } from '../router';
 
 const GUILD_ID = '999999999999999999';
 const loggedIn = '100000000000000001';      // ログインしたことがある人
@@ -32,28 +34,27 @@ test('リアクションした人は全員並び、ログインしたことの�
             select identity_id, 'another-server', 'member', '別の名前', array['別のロール'], now() from identity;
         `);
         const eventId = (await client.query<{ id: string }>('select id from public.event_messages')).rows[0].id;
-        const variables: Record<string, unknown> = {
-            appUser: { id: 'viewer', name: 'Viewer', permissions: ['reaction.read'] },
-            db: createRlsDatabase(drizzle(client) as never),
-            community: {
+        // 本物のルーターを通して、/message/{id}/reactions を呼ぶ
+        const app = new Hono<AppContext>();
+        app.use(async (c, next) => {
+            c.set('appUser', { id: 'viewer', name: 'Viewer', permissions: ['reaction.read'] });
+            c.set('db', createRlsDatabase(drizzle(client) as never));
+            c.set('community', {
                 getMessage: async () => ({ reactions: [{ emoji: '✅', count: 2 }] }),
                 listMessageReactionUsers: async () => [
                     { id: loggedIn, username: 'taro', displayName: 'Taro', bot: false },
                     { id: neverLoggedIn, username: 'hanako', displayName: null, bot: false },
                 ],
-            },
-        };
-        const response = await (getMessageReactionsService as any)({
-            req: { param: () => eventId },
-            env: { DISCORD_GUILD_ID: GUILD_ID },
-            get: (key: string) => variables[key],
-            header: () => {},
-            json: (body: unknown, status: number) => ({ body, status }),
-        }) as { body: any; status: number };
+            } as never);
+            await next();
+        });
+        app.route('/message', messageRouter);
+        const response = await app.request(`/message/${eventId}/reactions`, {}, { DISCORD_GUILD_ID: GUILD_ID });
+        const body = await response.json() as any;
 
         assert.equal(response.status, 200);
-        assert.deepEqual(response.body.reactions, [{ emoji: '✅', count: 2 }]);
-        assert.deepEqual(response.body.people, [
+        assert.deepEqual(body.reactions, [{ emoji: '✅', count: 2 }]);
+        assert.deepEqual(body.people, [
             {
                 discordUserId: loggedIn, discordUsername: 'taro', discordGlobalName: 'Taro',
                 discordNickname: 'たろう', discordRoles: ['部員'], reactions: ['✅'], userId: 'user-1',

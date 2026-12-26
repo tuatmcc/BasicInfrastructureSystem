@@ -4,14 +4,11 @@ import { AppContext } from "../../core/types"
 import { CommunityProviderError } from "../../lib/community/error"
 import {
     createMessageRoute,
-    getMessageReactionsRoute,
     getMessageRoute,
     listMessagesRoute
 } from "./schema"
 import { eventMessages } from "../../../../share/drizzle/schema"
 import { desc, eq } from "drizzle-orm"
-import { findLinkedPeople } from "./linked-people"
-import { buildMessageReactionSummary, collectDiscordUserIds } from "./reactions"
 
 // ***** message *****
 // イベント通知メッセージ送信のビジネスロジック
@@ -94,69 +91,4 @@ export const getMessageService: RouteHandler<typeof getMessageRoute, AppContext>
     }
 
     return c.json(eventMessage, 200);
-};
-
-export const getMessageReactionsService: RouteHandler<typeof getMessageReactionsRoute, AppContext> = async (c) => {
-    const appUser = c.get("appUser");
-    const community = c.get("community");
-    const db = c.get("db");
-
-    if (!can(appUser.permissions, "reaction.read")) {
-        return c.json({ error: "Forbidden" }, 403);
-    }
-
-    const [eventMessage] = await db.transaction((tx) => tx
-        .select()
-        .from(eventMessages)
-        .where(eq(eventMessages.id, c.req.param("id")))
-        .limit(1));
-
-    if (!eventMessage) {
-        return c.json({ error: "Event message not found" }, 404);
-    }
-
-    try {
-        const discordMessage = await community.getMessage(eventMessage.channelId, eventMessage.messageId);
-        const reactionUsersByEmoji = await Promise.all(
-            discordMessage.reactions.map(async (reaction) => ({
-                emoji: reaction.emoji,
-                count: reaction.count,
-                users: await community.listMessageReactionUsers(
-                    eventMessage.channelId,
-                    eventMessage.messageId,
-                    reaction.emoji
-                ),
-            }))
-        );
-
-        const linkedPeople = await findLinkedPeople(
-            db,
-            collectDiscordUserIds(reactionUsersByEmoji),
-            c.env.DISCORD_GUILD_ID,
-        );
-
-        const summary = buildMessageReactionSummary(
-            eventMessage,
-            discordMessage,
-            reactionUsersByEmoji,
-            linkedPeople,
-        );
-
-        c.header("Cache-Control", "private, no-store");
-        return c.json({
-            eventMessage: summary.eventMessage,
-            reactions: summary.reactions,
-            people: summary.people,
-        }, 200);
-    } catch (error) {
-        if (error instanceof CommunityProviderError) {
-            if (error.status === 404) {
-                return c.json({ error: "Discord message not found" }, 404);
-            }
-
-            return c.json({ error: "Discord service unavailable" }, 502);
-        }
-
-        throw error;
-    }
 };

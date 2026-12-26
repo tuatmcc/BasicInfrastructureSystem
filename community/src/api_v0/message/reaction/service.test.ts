@@ -6,8 +6,8 @@ import {
     EventMessageRecord,
     LinkedPerson,
     ReactionUsersByEmoji,
-} from './reactions';
-import type { CommunityMessage } from '../../lib/community/type';
+} from './service';
+import type { CommunityMessage } from '../../../lib/community/type';
 
 const eventMessage: EventMessageRecord = {
     id: 'event-1',

@@ -1,11 +1,11 @@
 import { z } from "@hono/zod-openapi"
 import { createRoute } from "@hono/zod-openapi";
 
-const discordSnowflakeSchema = z.string()
+export const discordSnowflakeSchema = z.string()
     .regex(/^\d{17,20}$/)
     .openapi({ example: "1450087368114704484" });
 
-const errorSchema = z.object({
+export const errorSchema = z.object({
     error: z.string(),
 }).openapi("ErrorResponse");
 
@@ -38,27 +38,6 @@ export const eventMessageSchema = z.object({
     createdAt: z.string().openapi({ example: "2026-07-01T12:00:00Z" }),
     updatedAt: z.string().openapi({ example: "2026-07-01T12:00:00Z" }),
 }).openapi("EventMessage")
-
-export const reactionPersonSchema = z.object({
-    discordUserId: discordSnowflakeSchema,
-    discordUsername: z.string(),
-    discordGlobalName: z.string().nullable(),
-    discordNickname: z.string().nullable(),
-    discordRoles: z.array(z.string()),
-    reactions: z.array(z.string()),
-    userId: z.string().nullable().openapi({
-        description: "このシステムでの ID。ログインしたことがなければ null。部員の情報は member の /api/v0/active-member/search で探す",
-    }),
-}).openapi("ReactionPerson")
-
-export const messageReactionSummarySchema = z.object({
-    eventMessage: eventMessageSchema,
-    reactions: z.array(z.object({
-        emoji: z.string(),
-        count: z.number(),
-    })),
-    people: z.array(reactionPersonSchema),
-}).openapi("MessageReactionSummary")
 
 // create
 // イベント通知メッセージを Discord へ送信する
@@ -166,48 +145,6 @@ export const getMessageRoute = createRoute({
         },
         404: {
             description: "Not Found",
-            content: {
-                "application/json": {
-                    schema: errorSchema,
-                },
-            },
-        },
-    },
-});
-
-export const getMessageReactionsRoute = createRoute({
-    method: "get",
-    path: "/:id/reactions",
-    request: {
-        params: z.object({ id: z.string() }),
-    },
-    responses: {
-        200: {
-            description: "Discord リアクションユーザー集計",
-            content: {
-                "application/json": {
-                    schema: messageReactionSummarySchema,
-                },
-            },
-        },
-        403: {
-            description: "Forbidden",
-            content: {
-                "application/json": {
-                    schema: errorSchema,
-                },
-            },
-        },
-        404: {
-            description: "Not Found",
-            content: {
-                "application/json": {
-                    schema: errorSchema,
-                },
-            },
-        },
-        502: {
-            description: "Bad Gateway",
             content: {
                 "application/json": {
                     schema: errorSchema,
