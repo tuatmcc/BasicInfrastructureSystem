@@ -50,6 +50,10 @@ jobs:
       - name: Install member dependencies
         working-directory: member
         run: npm ci --ignore-scripts
+      # 参加の証明書を、community の本物の発行処理で作って確かめるテストのため
+      - name: Install community dependencies for certificate tests
+        working-directory: community
+        run: npm ci --ignore-scripts
       - name: Audit member runtime dependencies
         working-directory: member
         run: npm audit --omit=dev --audit-level=high
