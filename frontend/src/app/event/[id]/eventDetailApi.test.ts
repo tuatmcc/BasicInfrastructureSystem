@@ -12,7 +12,7 @@ const load = async (respond: { reactions: () => Response; search: () => Response
   console.error = () => {};
   globalThis.fetch = async (input, init) => {
     const path = new URL(String(input)).pathname;
-    if (path.endsWith('/permission-certificate')) return Response.json({ certificate: 'certificate' });
+    if (path.endsWith('/permission/certificate')) return Response.json({ certificate: 'certificate' });
     if (path.endsWith('/reactions')) return respond.reactions();
     searchedIds = JSON.parse(String(init?.body)).userIds;
     return respond.search();

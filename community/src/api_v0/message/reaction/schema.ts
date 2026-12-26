@@ -9,7 +9,7 @@ export const reactionPersonSchema = z.object({
     discordRoles: z.array(z.string()),
     reactions: z.array(z.string()),
     userId: z.string().nullable().openapi({
-        description: "このシステムでの ID。ログインしたことがなければ null。部員の情報は member の /api/v0/active-member/search で探す",
+        description: "このシステムでの ID。ログインしたことがなければ null。部員の情報は member の /api/v0/member/active/search で探す",
     }),
 }).openapi("ReactionPerson")
 

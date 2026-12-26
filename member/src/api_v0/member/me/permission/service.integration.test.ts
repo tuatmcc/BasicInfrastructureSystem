@@ -4,17 +4,17 @@ import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { Hono } from 'hono'
 import { sign, verify } from 'hono/jwt'
-import { CHECKED_PERMISSIONS } from '../../../../share/permissions'
-import { applyAsNewUser, applyMigrations, approveMember, promoteToAdmin } from '../../../../share/testing/migrations'
-import { authMiddleware } from '../../core/auth'
-import { createRlsDatabase } from '../../core/db'
-import type { AppContext } from '../../core/types'
-import { meRouter } from './router'
+import { CHECKED_PERMISSIONS } from '../../../../../../share/permissions'
+import { applyAsNewUser, applyMigrations, approveMember, promoteToAdmin } from '../../../../../../share/testing/migrations'
+import { authMiddleware } from '../../../../core/auth'
+import { createRlsDatabase } from '../../../../core/db'
+import type { AppContext } from '../../../../core/types'
+import { myPermissionRouter } from './router'
 
 const SECRET = 'jwt-secret-that-is-long-enough-for-the-test'
 const adminMemberId = '00000000-0000-4000-8000-000000000011'
 
-// 本物の認証ミドルウェアとデータベースを通して、/me を呼ぶ
+// 本物の認証ミドルウェアとデータベースを通して、/member/me/permission を呼ぶ
 const setUp = async () => {
   const client = await PGlite.create()
   await applyMigrations(client)
@@ -26,7 +26,7 @@ const setUp = async () => {
       await next()
     })
     app.use(authMiddleware)
-    app.route('/', meRouter)
+    app.route('/', myPermissionRouter)
     const token = await sign({ id: userId, sid: `session-${userId}` }, SECRET, 'HS256')
     const response = await app.request(path, { method, headers: { Authorization: `Bearer ${token}` } }, { JWT_SECRET: SECRET })
     return { response, body: await response.json() as any }
@@ -74,7 +74,7 @@ test('自分の在籍状態と権限が返り、証明書にも今の権限が�
     assert.deepEqual(me.body.permissions.sort(), [...CHECKED_PERMISSIONS].sort())
 
     const issue = async () => {
-      const { response, body } = await callAs('admin', '/permission-certificate', 'POST')
+      const { response, body } = await callAs('admin', '/certificate', 'POST')
       assert.equal(response.status, 200)
       assert.match(response.headers.get('Cache-Control') ?? '', /no-store/, 'どこにも保存させない')
       return await verify(body.certificate, SECRET, 'HS256') as any

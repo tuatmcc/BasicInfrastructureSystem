@@ -1,8 +1,8 @@
 import type { RouteHandler } from "@hono/zod-openapi"
 import { and, eq, inArray } from "drizzle-orm"
-import { can } from "../../../../share/permissions"
-import { appAccounts, grades, memberDirectoryProfiles, members } from "../../../../share/drizzle/schema"
-import type { AppContext } from "../../core/types"
+import { can } from "../../../../../share/permissions"
+import { appAccounts, grades, memberDirectoryProfiles, members } from "../../../../../share/drizzle/schema"
+import type { AppContext } from "../../../core/types"
 import { searchActiveMembersRoute } from "./schema"
 
 export const searchActiveMembersService: RouteHandler<typeof searchActiveMembersRoute, AppContext> = async (c) => {

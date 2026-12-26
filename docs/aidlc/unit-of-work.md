@@ -142,7 +142,7 @@ community のデータベースについては U-10 を参照。
 隠すのではなく**返さない**。表示側の実装ミスで漏れる余地をなくす。
 
 在籍中の部員の情報は `member` に 1 つにまとめ、それ以外の人は `member: null`（未登録）とする。
-U-10 の 3 で、この `member` の部分は member の `POST /active-member/search` が返し、画面で組み合わせる形になった。
+U-10 の 3 で、この `member` の部分は member の `POST /member/active/search` が返し、画面で組み合わせる形になった。
 
 ### U-8 一覧の操作を広げる
 

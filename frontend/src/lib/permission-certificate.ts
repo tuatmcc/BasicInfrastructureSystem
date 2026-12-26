@@ -18,7 +18,7 @@ export class PermissionCertificateError extends Error {
 
 // member から権限の証明書をもらい、community へ送るヘッダーの形にする
 export const requestCertificateHeaders = async (memberClient: MemberClient) => {
-  const response = await memberClient.api.v0.me['permission-certificate'].$post()
+  const response = await memberClient.api.v0.member.me.permission.certificate.$post()
     .catch(() => { throw new PermissionCertificateError(null) })
   if (!response.ok) throw new PermissionCertificateError(response.status)
   const { certificate } = await response.json()

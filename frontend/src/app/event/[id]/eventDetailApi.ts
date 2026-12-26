@@ -8,7 +8,7 @@ export type ReactionSummary = InferResponseType<
   200
 >;
 export type ActiveMember = InferResponseType<
-  MemberClient['api']['v0']['active-member']['search']['$post'],
+  MemberClient['api']['v0']['member']['active']['search']['$post'],
   200
 >[number];
 
@@ -22,7 +22,7 @@ export type EventDetail =
 const fetchActiveMembers = async (memberClient: MemberClient, summary: ReactionSummary) => {
   const userIds = summary.people.flatMap((person) => person.userId ?? []);
   try {
-    const response = await memberClient.api.v0['active-member'].search.$post({ json: { userIds } });
+    const response = await memberClient.api.v0.member.active.search.$post({ json: { userIds } });
     if (response.status === 200) return await response.json();
     console.error('在籍者の情報を取得できませんでした:', response.status);
   } catch (error) {

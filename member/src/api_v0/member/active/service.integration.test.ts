@@ -5,9 +5,9 @@ import test from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { Hono } from 'hono'
-import { applyAsNewUser, applyMigrations, approveMember, promoteToAdmin } from '../../../../share/testing/migrations'
-import { createRlsDatabase } from '../../core/db'
-import type { AppContext } from '../../core/types'
+import { applyAsNewUser, applyMigrations, approveMember, promoteToAdmin } from '../../../../../share/testing/migrations'
+import { createRlsDatabase } from '../../../core/db'
+import type { AppContext } from '../../../core/types'
 import { activeMemberRouter } from './router'
 
 const memberIdOf = (n: number) => `00000000-0000-4000-8000-00000000000${n}`

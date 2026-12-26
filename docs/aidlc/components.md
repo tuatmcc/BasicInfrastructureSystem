@@ -110,9 +110,9 @@ Discord に問い合わせるのは community だけになる。member は Disco
 
 | サービス | API | 必要な権限 |
 | --- | --- | --- |
-| member | 自分の権限と在籍状態を返す | ログインだけ |
-| member | 自分の権限の証明書を発行する | ログインだけ |
-| member | 指定した人のうち、在籍者の情報を返す（`POST /active-member/search`） | `reaction.read` |
+| member | 自分の権限と在籍状態を返す（`GET /member/me/permission`） | ログインだけ |
+| member | 自分の権限の証明書を発行する（`POST /member/me/permission/certificate`） | ログインだけ |
+| member | 指定した人のうち、在籍者の情報を返す（`POST /member/active/search`） | `reaction.read` |
 | community | 自分の Discord の参加を確かめ、証明書を発行する | ログインだけ |
 | community | 指定した人の Discord の参加を確かめ、証明書を発行する | `member.review` |
 | community | 指定した人の Discord の情報を返す | `member.read_public` |

@@ -1,10 +1,10 @@
 import type { Context } from "hono"
 import type { RouteHandler } from "@hono/zod-openapi"
 import { eq } from "drizzle-orm"
-import { members } from "../../../../share/drizzle/schema"
-import { issuePermissionCertificate } from "../../core/permission-certificate"
-import type { AppContext } from "../../core/types"
-import { getMeRoute, issuePermissionCertificateRoute } from "./schema"
+import { members } from "../../../../../../share/drizzle/schema"
+import { issuePermissionCertificate } from "../../../../core/permission-certificate"
+import type { AppContext } from "../../../../core/types"
+import { getMyPermissionRoute, issuePermissionCertificateRoute } from "./schema"
 
 // 権限はいつでも変わるので、ブラウザや途中の経路に保存させない
 const setPrivateNoStore = (c: Context<AppContext>) => {
@@ -12,7 +12,7 @@ const setPrivateNoStore = (c: Context<AppContext>) => {
   c.header("Pragma", "no-cache")
 }
 
-export const getMeService: RouteHandler<typeof getMeRoute, AppContext> = async (c) => {
+export const getMyPermissionService: RouteHandler<typeof getMyPermissionRoute, AppContext> = async (c) => {
   setPrivateNoStore(c)
   const { memberId, permissions } = c.get("appUser")
 
