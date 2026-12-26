@@ -19,9 +19,9 @@ const firstAdminMember = '00000000-0000-4000-8000-000000000901'
 const secondMember = '00000000-0000-4000-8000-000000000902'
 const pendingMember = '00000000-0000-4000-8000-000000000903'
 
-const firstAdmin: appUser = { id: 'role-first', name: 'First', memberId: firstAdminMember, permissions: [...CHECKED_PERMISSIONS] }
-const second: appUser = { id: 'role-second', name: 'Second', memberId: secondMember, permissions: [...CHECKED_PERMISSIONS] }
-const plainMember: appUser = { id: 'role-second', name: 'Second', memberId: secondMember, permissions: ['member.read_public'] }
+const firstAdmin: appUser = { id: 'role-first', memberId: firstAdminMember, permissions: [...CHECKED_PERMISSIONS] }
+const second: appUser = { id: 'role-second', memberId: secondMember, permissions: [...CHECKED_PERMISSIONS] }
+const plainMember: appUser = { id: 'role-second', memberId: secondMember, permissions: ['member.read_public'] }
 
 // 本物の RLS 付きのデータベースで、API の処理を 1 回呼ぶ
 const call = async (

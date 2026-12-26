@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCommunityClient, createMemberClient } from '@/lib/client';
+import { createClients } from '@/lib/client';
 import { loadEventDetail } from './eventDetailApi';
 
 const people = [{ userId: 'user-1' }, { userId: null }, { userId: 'user-2' }];
@@ -12,14 +12,13 @@ const load = async (respond: { reactions: () => Response; search: () => Response
   console.error = () => {};
   globalThis.fetch = async (input, init) => {
     const path = new URL(String(input)).pathname;
-    if (path.endsWith('/permission/certificate')) return Response.json({ certificate: 'certificate' });
+    if (path.endsWith('/certificate')) return Response.json({ certificate: 'certificate' });
     if (path.endsWith('/reactions')) return respond.reactions();
     searchedIds = JSON.parse(String(init?.body)).userIds;
     return respond.search();
   };
   try {
-    const memberClient = createMemberClient();
-    const detail = await loadEventDetail({ memberClient, communityClient: createCommunityClient(memberClient) }, 'event-1');
+    const detail = await loadEventDetail(createClients(), 'event-1');
     return { detail, searchedIds };
   } finally {
     Object.assign(globalThis, { fetch: original.fetch });
