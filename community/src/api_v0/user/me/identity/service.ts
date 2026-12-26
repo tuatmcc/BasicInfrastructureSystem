@@ -20,7 +20,9 @@ import {
 } from './schema';
 
 type LinkedDiscordAccount = {
+  /** Better Auth が付けた、アカウントの行の ID */
   id: string;
+  /** Discord のユーザー ID */
   accountId: string;
 };
 
@@ -33,10 +35,11 @@ type PersistVerificationInput = {
   verifiedAt: string;
 };
 
+// 型は手で書き写さず Better Auth から取り出す。更新で使い方が変われば、型エラーになって気づける。
 type IdentityAuthApi = {
   getSession(input: { headers: Headers }): Promise<{ user: { id: string } } | null>;
   getAccessToken(input: {
-    body: { providerId: string; accountId: string };
+    body: NonNullable<Parameters<ReturnType<typeof getAuth>['api']['getAccessToken']>[0]>['body'];
     headers: Headers;
   }): Promise<{ accessToken: string }>;
 };
@@ -226,10 +229,8 @@ export const createVerifyDiscordIdentityService = (
 
     try {
       ({ accessToken } = await authApi.getAccessToken({
-        body: {
-          providerId: 'discord',
-          accountId: linkedAccount.accountId,
-        },
+        // ここの accountId は、Discord のユーザー ID ではなく、Better Auth の行の ID
+        body: { accountId: linkedAccount.id },
         headers,
       }));
       oauthUser = await dependencies.getCurrentDiscordUser(accessToken);
