@@ -1,21 +1,12 @@
 import { relations } from "drizzle-orm/relations"
-import {
-	account,
-	appAccounts,
-	communityIdentities,
-	communityMemberships,
-	grades,
-	memberDirectoryProfiles,
-	members,
-	memberStatusHistory,
-	session,
-	user,
-} from "./schema"
+import { account, session, user } from "./auth"
+import { communityIdentities, communityMemberships } from "./community"
+import { appAccounts, grades, memberDirectoryProfiles, members, memberStatusHistory } from "./member"
 
 // Relations never cross between app_auth and the domain. The authentication
 // tables relate only to each other, and the domain reaches an authentication
 // subject through app_accounts, which stores the identifier as a plain value.
-// See supabase/migrations/20261225090100_auth.sql.
+// See supabase/migrations/20261226100100_auth.sql.
 
 export const userRelations = relations(user, ({ many }) => ({
 	sessions: many(session),

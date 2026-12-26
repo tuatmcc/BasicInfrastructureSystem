@@ -7,7 +7,7 @@ import {
     updateGradesRoute,
     deleteGradeRoute
 } from "./schema"
-import { grades } from "../../../../share/drizzle/schema";
+import { grades } from "../../../../share/drizzle/member";
 import { eq, sql } from "drizzle-orm";
 
 export const createGradesService: RouteHandler<typeof createGradeRoute, AppContext> = async (c) => {

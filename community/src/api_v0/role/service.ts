@@ -1,5 +1,5 @@
 // import { AppContext } from "../../core/types"
-// import { roles } from "../../../../share/drizzle/schema"
+// import { roles } from "../../../../share/drizzle/member"
 // import { eq } from "drizzle-orm"
 // import { RouteHandler } from "@hono/zod-openapi"
 // import { 

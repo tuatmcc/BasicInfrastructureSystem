@@ -8,9 +8,9 @@ begin;
 create function app_private.current_member_id()
 returns uuid
 language sql stable
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
-  select member_id from public.app_accounts
+  select member_id from member.app_accounts
   where user_id = nullif(current_setting('app.current_user_id', true), '')
 $$;
 
@@ -22,12 +22,12 @@ revoke all on function app_private.current_member_id() from public;
 create function app_private.permissions_for(subject_id text)
 returns text[]
 language sql stable
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
   select coalesce(array_agg(distinct rp.permission_key), array[]::text[])
-  from public.app_accounts a
-  join public.member_roles mr on mr.member_id = a.member_id
-  join public.role_permissions rp on rp.role_key = mr.role_key
+  from member.app_accounts a
+  join member.member_roles mr on mr.member_id = a.member_id
+  join member.role_permissions rp on rp.role_key = mr.role_key
   where a.user_id = subject_id
 $$;
 
@@ -36,7 +36,7 @@ revoke all on function app_private.permissions_for(text) from public;
 create function app_private.has_permission(subject_id text, required_permission text)
 returns boolean
 language sql stable
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
   select coalesce(required_permission = any(app_private.permissions_for(subject_id)), false)
 $$;
@@ -47,7 +47,7 @@ revoke all on function app_private.has_permission(text, text) from public;
 create function app_private.is_member_manager()
 returns boolean
 language sql stable
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
   select app_private.has_permission(current_setting('app.current_user_id', true), 'member.read_private')
       or app_private.has_permission(current_setting('app.current_user_id', true), 'member.review')
@@ -61,7 +61,7 @@ revoke all on function app_private.is_member_manager() from public;
 create function app_private.can_read_members()
 returns boolean
 language sql stable
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
   select app_private.is_member_manager()
       or app_private.has_permission(current_setting('app.current_user_id', true), 'reaction.read')
@@ -75,6 +75,6 @@ grant execute on function
   app_private.has_permission(text, text),
   app_private.is_member_manager(),
   app_private.can_read_members()
-  to app_rls;
+  to member_app;
 
 commit;

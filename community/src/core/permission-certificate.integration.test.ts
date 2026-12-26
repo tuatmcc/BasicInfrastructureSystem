@@ -92,13 +92,13 @@ test('期限の切れた番号は、次に証明書が使われたときに消�
     const { client, call } = await setUp();
     try {
         await client.exec(`
-            insert into public.used_permission_certificates (certificate_id, expires_at)
+            insert into community.used_permission_certificates (certificate_id, expires_at)
             values (gen_random_uuid(), now() - interval '1 second'), (gen_random_uuid(), now() + interval '1 minute')
         `);
         await call(await issuePermissionCertificate(alice, SECRET));
 
         const remaining = await client.query<{ expired: boolean }>(
-            'select expires_at < now() as expired from public.used_permission_certificates',
+            'select expires_at < now() as expired from community.used_permission_certificates',
         );
         // 残るのは、まだ期限内の番号と、今使った番号
         assert.deepEqual(remaining.rows, [{ expired: false }, { expired: false }]);

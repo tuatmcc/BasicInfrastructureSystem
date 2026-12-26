@@ -2,7 +2,8 @@ import type { Context, Next } from 'hono'
 import { AppContext } from './types'
 import { verify } from 'hono/jwt'
 import { and, eq, gt } from 'drizzle-orm'
-import { appAccounts, session, user } from '../../../share/drizzle/schema'
+import { session, user } from '../../../share/drizzle/auth'
+import { appAccounts } from '../../../share/drizzle/member'
 import { findPermissions } from './permissions'
 
 export type authUser = {
@@ -32,7 +33,7 @@ const accountSelection = {
 }
 
 // 認証ストアとドメインの境目。両方を読むのはここだけ。
-// 2 つの検索は app_auth と public をまたいで結合せず、別々に行う。
+// 2 つの検索は app_auth と member をまたいで結合せず、別々に行う。
 // 認証ストアを別のデータベースへ移したとき、1 つ目だけを外部への問い合わせに
 // 置き換えれば済むようにするため。
 const loadAppUser = async (

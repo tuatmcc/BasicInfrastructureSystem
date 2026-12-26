@@ -2,7 +2,7 @@ import type { Context, Next } from 'hono'
 import { AppContext } from './types'
 import { verify } from 'hono/jwt'
 import { and, eq, gt } from 'drizzle-orm'
-import { session, user } from '../../../share/drizzle/schema'
+import { session, user } from '../../../share/drizzle/auth'
 
 export type authUser = {
   id: string

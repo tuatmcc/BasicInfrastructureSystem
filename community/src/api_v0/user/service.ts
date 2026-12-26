@@ -2,7 +2,7 @@ import { can } from "../../../../share/permissions";
 import { RouteHandler } from "@hono/zod-openapi";
 import { AppContext } from "../../core/types";
 import { createUserRoute, listUsersRoute } from "./schema";
-import { user } from "../../../../share/drizzle/schema";
+import { user } from "../../../../share/drizzle/auth";
 
 export const createUserService: RouteHandler<typeof createUserRoute, AppContext> = async (c) => {
     const db = c.get("db");

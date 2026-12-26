@@ -1,7 +1,7 @@
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  schema: '../share/drizzle/schema.ts',
+  schema: '../share/drizzle/member.ts',
   // Supabase migrations are canonical. Generated Drizzle diffs are review-only.
   out: './.drizzle',
   dialect: 'postgresql',

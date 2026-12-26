@@ -2,11 +2,8 @@ import type { Context } from 'hono';
 import type { RouteHandler } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
-import {
-  account,
-  communityIdentities,
-  communityMemberships,
-} from '../../../../../../share/drizzle/schema';
+import { account } from '../../../../../../share/drizzle/auth';
+import { communityIdentities, communityMemberships } from '../../../../../../share/drizzle/community';
 import type { AppContext } from '../../../../core/types';
 import { getAuth } from '../../../../auth/better-auth';
 import { chooseDisplayName, issueMembershipCertificate } from '../../../../core/membership-certificate';

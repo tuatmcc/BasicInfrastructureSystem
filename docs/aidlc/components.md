@@ -16,10 +16,10 @@
 | スキーマ | 所有者 | テーブル |
 | --- | --- | --- |
 | `app_auth` | 認証（Better Auth） | user / session / account / verification |
-| `community` | community | community_identities / community_memberships / event_messages |
-| `member` | member | members / grades / member_directory_profiles / member_status_history / roles / role_permissions / member_roles / member_role_history |
-| `app_api` | 公開読み取り | 名簿ビューなど。所有者は持たない |
-| `app_private` | データベース内部 | トリガー関数 |
+| `community` | community | community_identities / community_memberships / event_messages / used_permission_certificates |
+| `member` | member | members / grades / app_accounts / member_directory_profiles / member_status_history / permissions / app_roles / role_permissions / member_roles / member_role_history / used_membership_certificates |
+| `app_api` | 公開読み取り | 名簿ビュー。使うのは member だけ |
+| `app_private` | データベース内部 | トリガー関数と、権限を調べる関数 |
 
 ### 1.1 `app_accounts` の行き先
 
@@ -125,8 +125,19 @@ Discord に問い合わせるのは community だけになる。member は Disco
 - 在籍者の情報の API は、リアクションした人に限らず、ユーザー ID を知っていれば取れる。`reaction.read` は個人情報を扱ってよい人にだけ付ける
 - 名簿の応答に認証のユーザー ID を加える。画面が Discord の情報と合わせるために使う。個人を特定する情報ではない
 
-データベースは `member`・`community`・`app_auth` のスキーマに分け、接続用のロールもサービスごとに分ける。
-相手のスキーマを読めないことは、権限を与えないことで保証し、テストで確かめる。
+データベースは `member`・`community`・`app_auth` のスキーマに分け、接続用のロールもサービスごとに分ける（2026-12-26 実装）。
+
+| ロール | 使えるスキーマ | 接続用のログイン |
+| --- | --- | --- |
+| `member_app` | `member`・`app_private`・`app_api`。`app_auth` は、ログインが有効かを確かめる列だけを読める（U-11 まで） | `member_runtime` |
+| `community_app` | `community`・`app_auth` | `community_runtime` |
+
+- **相手のスキーマの権限は、はじめから与えない。** 間違えて触るコードを書くと、データベースが `permission denied` で断る。表を足しても、権限を与えない限り漏れない
+- member が `app_auth` から読めるのは、`user` の ID と名前、`session` の ID・持ち主・期限だけ。メールアドレスと Discord のトークンは読めない
+- 相手のロールにも入っているログインでつなぐと、API は起動時の確認で止まる（`core/db.ts` の `assertSafeRuntimeRole`）
+- 表の定義も `share/drizzle/` の `auth.ts`・`member.ts`・`community.ts` に分け、各サービスは自分が使う分だけを読み込む
+- 例外は、最初の管理者を作る運用手順（`supabase/runbooks/promote_initial_admin.sql`）。Discord で本人とわかっている人を選ぶため、両方の表を読む。
+  アプリは使わず、運用者が最初に 1 回だけ実行する。データベースを物理的に分けるときは、この手順も直す
 
 ---
 
@@ -233,7 +244,7 @@ community は、画面から渡された権限の証明書を使う（2.4）。c
 
 ### 3.5 ロール付与の読み取りはデータベースで絞らない（U-2 で決定）
 
-`member_roles` の SELECT は、`app_accounts` と同じく `app_rls` に無条件で許す（`using (true)`）。
+`member_roles` の SELECT は、`app_accounts` と同じく `member_app` に無条件で許す（`using (true)`）。
 3.4 の「データベース側で守る」の例外として、範囲と理由をここに残す。
 
 **理由**
@@ -241,7 +252,7 @@ community は、画面から渡された権限の証明書を使う（2.4）。c
 - 権限は呼び出し元を解決する処理の中で読む。その時点ではまだ `app.current_member_id` が設定されていない。
   このため、本人の行に絞るポリシーでは結果が空になり、**全員の権限がゼロになる**。
   しかも見た目は権限のバグで、実際の原因である読み取り順序にはたどり着きにくい
-- 絞っても守れるものがほぼない。`app_rls` は `app_accounts.role` を既に無条件で読めるので、
+- 絞っても守れるものがほぼない。`member_app` は `app_accounts.role` を既に無条件で読めるので、
   アプリ層が侵害された時点で誰が管理者かは分かってしまう。
   また、ロールの付与は認可のための情報であり、部員の個人情報ではない。
   個人情報を守っているのは `members` のポリシーと名簿ビュー
@@ -343,7 +354,7 @@ RLS が拒むと、在籍者まで全員「未登録」に見えてしまう。�
 | 1 | ロール関連のテーブルを作る | 完了（U-1） |
 | 2 | 現在の `app_accounts.role` からロールを作り、割り当てる | 完了（U-1） |
 | 3 | 判定を権限ベースに置き換え、`app_accounts.role` を削除する | U-3。前版の 3 と 4 をまとめた |
-| 4 | 越境をなくし、スキーマと接続用のロールを分ける | U-10。運用開始の前に行う（`unit-of-work.md`「決定事項」） |
+| 4 | 越境をなくし、スキーマと接続用のロールを分ける | 完了（U-10） |
 
 3 と 4 は同時に行わない。片方が壊れたときに原因を切り分けられなくなる。
 

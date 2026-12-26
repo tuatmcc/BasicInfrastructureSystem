@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi"
-import { memberStatusValues } from "../../../../../../share/drizzle/schema"
+import { memberStatusValues } from "../../../../../../share/drizzle/member"
 
 // ログインした本人について答える API。権限は要らず、ログインしていれば誰でも使える。
 

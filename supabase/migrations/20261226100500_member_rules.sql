@@ -13,7 +13,7 @@ begin;
 create function app_private.enforce_member_workflow()
 returns trigger
 language plpgsql
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 declare
   actor_id text := nullif(current_setting('app.current_user_id', true), '');
@@ -26,7 +26,7 @@ begin
 
   if not exists (
     select 1
-    from public.app_accounts actor
+    from member.app_accounts actor
     where actor.user_id = actor_id
   ) then
     raise exception using
@@ -140,14 +140,14 @@ $$;
 revoke all on function app_private.enforce_member_workflow() from public;
 
 create trigger members_workflow_guard
-  before insert or update on public.members
+  before insert or update on member.members
   for each row execute function app_private.enforce_member_workflow();
 
 -- 状態の変更を記録する。アプリには履歴を書く権限がないので、データベースの権限で書く（security definer）。
 create function app_private.record_member_status_change()
 returns trigger
 language plpgsql security definer
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 declare
   actor_id text;
@@ -160,7 +160,7 @@ begin
       nullif(new.review_reason, '')
     );
 
-    insert into public.member_status_history (
+    insert into member.member_status_history (
       member_id,
       from_status,
       to_status,
@@ -182,7 +182,7 @@ $$;
 revoke all on function app_private.record_member_status_change() from public;
 
 create trigger member_status_history_append
-  after insert or update of member_status on public.members
+  after insert or update of member_status on member.members
   for each row execute function app_private.record_member_status_change();
 
 -- ---- 名簿 ----
@@ -191,12 +191,12 @@ create trigger member_status_history_append
 create function app_private.enforce_directory_visibility()
 returns trigger
 language plpgsql
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 begin
   if new.directory_visible and not exists (
     select 1
-    from public.members
+    from member.members
     where member_id = new.member_id
       and member_status = 'active'
   ) then
@@ -210,18 +210,18 @@ $$;
 revoke all on function app_private.enforce_directory_visibility() from public;
 
 create trigger member_directory_visibility_check
-  before insert or update of directory_visible on public.member_directory_profiles
+  before insert or update of directory_visible on member.member_directory_profiles
   for each row execute function app_private.enforce_directory_visibility();
 
 -- 在籍中でなくなったら、プロフィールを自動で非公開にする。
 create function app_private.hide_inactive_directory_profile()
 returns trigger
 language plpgsql
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 begin
   if new.member_status <> 'active' and old.member_status is distinct from new.member_status then
-    update public.member_directory_profiles
+    update member.member_directory_profiles
     set directory_visible = false,
         updated_at = now()
     where member_id = new.member_id
@@ -235,7 +235,7 @@ $$;
 revoke all on function app_private.hide_inactive_directory_profile() from public;
 
 create trigger member_directory_hide_inactive
-  after update of member_status on public.members
+  after update of member_status on member.members
   for each row execute function app_private.hide_inactive_directory_profile();
 
 -- ---- ロール ----
@@ -245,11 +245,11 @@ create trigger member_directory_hide_inactive
 create function app_private.grant_base_member_role()
 returns trigger
 language plpgsql security definer
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 begin
   if new.member_status = 'active' and old.member_status <> 'active' then
-    insert into public.member_roles(member_id, role_key, granted_by_user_id)
+    insert into member.member_roles(member_id, role_key, granted_by_user_id)
     values (new.member_id, 'member', current_setting('app.current_user_id', true))
     on conflict do nothing;
   end if;
@@ -260,17 +260,17 @@ $$;
 revoke all on function app_private.grant_base_member_role() from public;
 
 create trigger members_grant_base_role
-  after update of member_status on public.members
+  after update of member_status on member.members
   for each row execute function app_private.grant_base_member_role();
 
 -- 退部したら、ロールをすべて外す（FR-4.7）。
 create function app_private.remove_roles_on_withdrawal()
 returns trigger
 language plpgsql security definer
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 begin
-  delete from public.member_roles where member_id = new.member_id;
+  delete from member.member_roles where member_id = new.member_id;
   return new;
 end;
 $$;
@@ -278,7 +278,7 @@ $$;
 revoke all on function app_private.remove_roles_on_withdrawal() from public;
 
 create trigger members_remove_roles_on_withdrawal
-  after update of member_status on public.members
+  after update of member_status on member.members
   for each row
   when (new.member_status = 'withdrawn' and old.member_status is distinct from 'withdrawn')
   execute function app_private.remove_roles_on_withdrawal();
@@ -288,11 +288,11 @@ create trigger members_remove_roles_on_withdrawal
 create function app_private.keep_a_role_manager()
 returns trigger
 language plpgsql
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 begin
   if not exists (
-    select 1 from public.role_permissions
+    select 1 from member.role_permissions
     where role_key = old.role_key and permission_key = 'role.manage'
   ) then
     return old;
@@ -300,8 +300,8 @@ begin
 
   if not exists (
     select 1
-    from public.member_roles mr
-    join public.role_permissions rp on rp.role_key = mr.role_key
+    from member.member_roles mr
+    join member.role_permissions rp on rp.role_key = mr.role_key
     where rp.permission_key = 'role.manage'
   ) then
     raise exception using
@@ -317,25 +317,25 @@ $$;
 revoke all on function app_private.keep_a_role_manager() from public;
 
 create trigger member_roles_keep_a_role_manager
-  after delete on public.member_roles
+  after delete on member.member_roles
   for each row execute function app_private.keep_a_role_manager();
 
 -- ロールの付与と剥奪を記録する（FR-5.3）。アプリを通さない変更は 'operator' と記録する。
 create function app_private.record_member_role_change()
 returns trigger
 language plpgsql security definer
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 declare
   actor text := coalesce(nullif(current_setting('app.current_user_id', true), ''), 'operator');
 begin
   if tg_op = 'INSERT' then
-    insert into public.member_role_history (member_id, role_key, action, actor_user_id)
+    insert into member.member_role_history (member_id, role_key, action, actor_user_id)
     values (new.member_id, new.role_key, 'grant', actor);
     return new;
   end if;
 
-  insert into public.member_role_history (member_id, role_key, action, actor_user_id)
+  insert into member.member_role_history (member_id, role_key, action, actor_user_id)
   values (old.member_id, old.role_key, 'revoke', actor);
   return old;
 end;
@@ -344,7 +344,7 @@ $$;
 revoke all on function app_private.record_member_role_change() from public;
 
 create trigger member_roles_record_change
-  after insert or delete on public.member_roles
+  after insert or delete on member.member_roles
   for each row execute function app_private.record_member_role_change();
 
 -- ---- ログインした人と部員の結び付け ----
@@ -357,13 +357,13 @@ create trigger member_roles_record_change
 create function app_private.guard_member_link()
 returns trigger
 language plpgsql
-set search_path = pg_catalog, public
+set search_path = pg_catalog
 as $$
 declare
   -- 行を追加するときは「まだ結び付いていない」状態から始まるとみなす。
   was_linked boolean := false;
 begin
-  if current_user <> 'app_rls' then
+  if current_user <> 'member_app' then
     return new;
   end if;
 
@@ -377,7 +377,7 @@ begin
 
   if not was_linked
      and new.user_id = nullif(current_setting('app.current_user_id', true), '')
-     and not exists (select 1 from public.member_roles where member_id = new.member_id) then
+     and not exists (select 1 from member.member_roles where member_id = new.member_id) then
     return new;
   end if;
 
@@ -394,13 +394,13 @@ $$;
 revoke all on function app_private.guard_member_link() from public;
 
 create trigger app_accounts_guard_member_link
-  before update of member_id on public.app_accounts
+  before update of member_id on member.app_accounts
   for each row
   when (old.member_id is distinct from new.member_id)
   execute function app_private.guard_member_link();
 
 create trigger app_accounts_guard_member_link_on_insert
-  before insert on public.app_accounts
+  before insert on member.app_accounts
   for each row
   when (new.member_id is not null)
   execute function app_private.guard_member_link();

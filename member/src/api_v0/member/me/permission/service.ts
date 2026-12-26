@@ -1,7 +1,7 @@
 import type { Context } from "hono"
 import type { RouteHandler } from "@hono/zod-openapi"
 import { eq } from "drizzle-orm"
-import { members } from "../../../../../../share/drizzle/schema"
+import { members } from "../../../../../../share/drizzle/member"
 import { issuePermissionCertificate } from "../../../../core/permission-certificate"
 import type { AppContext } from "../../../../core/types"
 import { getMyPermissionRoute, issuePermissionCertificateRoute } from "./schema"

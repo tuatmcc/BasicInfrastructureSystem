@@ -6,21 +6,24 @@ runtime path.
 
 ## Security invariants
 
-1. **Use a dedicated database login.** Hyperdrive must never store `postgres`,
+1. **Use a dedicated database login for each service.** `member` connects as
+   `member_runtime` and `community` as `community_runtime`, with different
+   passwords. Hyperdrive must never store `postgres`,
    a database owner, a superuser, or a role with `BYPASSRLS`. Provision the
-   dedicated login from a private copy of
-   `supabase/runbooks/provision_app_runtime_login.sql`; never commit its
-   password.
+   dedicated logins from a private copy of
+   `supabase/runbooks/provision_app_runtime_login.sql`; never commit their
+   passwords.
 2. **Keep authorization state transaction-local.** Hyperdrive uses transaction
    pooling. Each protected database unit starts a short transaction, executes
-   `SET LOCAL ROLE app_rls`, installs the validated request identity with local
+   `SET LOCAL ROLE member_app` (or `community_app`), installs the validated request identity with local
    `set_config`, performs only its database work, and commits or rolls back.
    Request identity must never be installed with session-level `SET`.
 3. **Never wait on an external service in a database transaction.** Discord and
    OAuth requests happen before or after the short database unit. This prevents
    a slow upstream from pinning an origin connection and exhausting the pool.
 4. **Fail closed on an unsafe login.** Worker database initialization rejects a
-   login that is a superuser, has `BYPASSRLS`, or cannot use `app_rls`.
+   login that is a superuser, has `BYPASSRLS`, cannot use its own service role,
+   or also belongs to the other service's role.
 5. **Disable query caching for authorization-sensitive traffic.** Authentication,
    sessions, permissions, RLS-filtered directory results, admin data, and
    read-after-write responses all share these bindings, so both Hyperdrive
@@ -41,12 +44,13 @@ this sequence.
 
 1. Back up the database and stop application writes.
 2. Prepare a new, empty database. A database created before the migrations were
-   rewritten on 2026-12-25 cannot be upgraded in place
+   rewritten on 2026-12-26 cannot be upgraded in place
    (`docs/database-migrations.md`).
 3. Apply every file under `supabase/migrations/` in order.
 4. Fill and execute a private copy of
-   `supabase/runbooks/provision_app_runtime_login.sql` with a generated password
-   of at least 32 characters.
+   `supabase/runbooks/provision_app_runtime_login.sql` twice, once for `member`
+   and once for `community`, each with its own generated password of at least 32
+   characters.
 5. Update both Hyperdrive origin credentials through a secret-safe Cloudflare
    surface. Do not put the password in source control, CI logs, chat, or shell
    history.
@@ -59,7 +63,8 @@ this sequence.
    ```
 
    Each result must show `caching.disabled: true`, and the origin user must be
-   the dedicated login rather than `postgres`.
+   the service's own login (`community_runtime` for the first, `member_runtime`
+   for the second) rather than `postgres`.
 7. Confirm every Worker has the secrets listed under "Required secrets" before
    deploying. A missing one fails at runtime, not at deploy time.
 8. Deploy all three Workers and exercise sign-in, Discord verification,
@@ -96,7 +101,8 @@ runtime role if Hyperdrive were unavailable.
 
 ## Database verification
 
-Connect using the dedicated runtime credentials and verify the boundary:
+Connect with each service's runtime credentials and verify the boundary. As
+`member_runtime`:
 
 ```sql
 select
@@ -104,18 +110,25 @@ select
   current_user,
   rolsuper,
   rolbypassrls,
-  pg_has_role(current_user, 'app_rls', 'USAGE') as can_use_app_rls
+  pg_has_role(current_user, 'member_app', 'USAGE') as can_use_member_app,
+  pg_has_role(current_user, 'community_app', 'MEMBER') as in_community_app
 from pg_roles
 where rolname = current_user;
 
 reset all;
-select count(*) from public.members;
+select count(*) from member.members;
+select count(*) from community.community_identities;
 ```
 
-The role must not be privileged, `can_use_app_rls` must be true, and the final
-query must expose no business rows without a validated transaction-local
-request context. Better Auth tables remain available to the runtime role so its
-adapter can use normal autocommit queries.
+The role must not be privileged, `can_use_member_app` must be true,
+`in_community_app` must be false, the member count must be 0 without a validated
+transaction-local request context, and the last query must fail with
+`permission denied`.
+
+Repeat as `community_runtime` with the two roles swapped: `select count(*) from
+member.members` must fail with `permission denied`. Better Auth tables remain
+available to `community_runtime` so its adapter can use normal autocommit
+queries.
 
 ## TLS hardening
 
@@ -134,8 +147,10 @@ connection override is a Wrangler **process environment variable**, not a
 normal Worker variable:
 
 ```bash
-export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgresql://app_runtime:password@localhost:5432/postgres'
+export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE='postgresql://member_runtime:password@localhost:5432/postgres'
 ```
+
+`community` を動かすときは、`community_runtime` の接続先にする。
 
 Do not copy the repository-wide `.env` into both Workers; that exposes secrets
 to components that do not need them.

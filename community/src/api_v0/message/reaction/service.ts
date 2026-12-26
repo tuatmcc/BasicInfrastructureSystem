@@ -1,7 +1,7 @@
 import type { RouteHandler } from "@hono/zod-openapi"
 import { and, eq, inArray } from "drizzle-orm"
 import { can } from "../../../../../share/permissions";
-import { communityIdentities, communityMemberships, eventMessages } from "../../../../../share/drizzle/schema"
+import { communityIdentities, communityMemberships, eventMessages } from "../../../../../share/drizzle/community"
 import type { RlsDatabase } from "../../../core/db"
 import type { AppContext } from "../../../core/types"
 import { CommunityProviderError } from "../../../lib/community/error"

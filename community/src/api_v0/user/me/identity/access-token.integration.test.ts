@@ -5,10 +5,9 @@ import test from 'node:test';
 import { createHmac } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import * as schema from '../../../../../../share/drizzle/schema';
 import { applyMigrations } from '../../../../../../share/testing/migrations';
 import { getAuth } from '../../../../auth/better-auth';
-import { createRlsDatabase } from '../../../../core/db';
+import { createRlsDatabase, databaseSchema } from '../../../../core/db';
 import { createVerifyDiscordIdentityService } from './service';
 
 const env = {
@@ -35,7 +34,7 @@ const setUp = async () => {
       (id, account_id, provider_id, user_id, access_token, access_token_expires_at, created_at, updated_at)
     values ('account-row-1', '${discordUserId}', 'discord', 'user-1', 'discord-token', now() + interval '1 day', now(), now());
   `);
-  const database = drizzle(client, { schema });
+  const database = drizzle(client, { schema: databaseSchema });
 
   // Better Auth がログイン時に付ける Cookie（署名つきのセッション）
   const signature = createHmac('sha256', env.BETTER_AUTH_SECRET).update('session-token').digest('base64');
@@ -86,7 +85,7 @@ test('同じ Discord アカウントが別の人の記録にあれば、500 で�
   const { client, verify } = await setUp();
   try {
     await client.exec(`
-      insert into public.community_identities
+      insert into community.community_identities
         (user_id, auth_account_id, provider, provider_account_id, username, oauth_verified_at)
       values ('user-2', 'account-row-2', 'discord', '${discordUserId}', 'taro', now())
     `);

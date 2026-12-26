@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { appAccounts, memberRoles, rolePermissions } from '../../../share/drizzle/schema'
+import { appAccounts, memberRoles, rolePermissions } from '../../../share/drizzle/member'
 import type { AppDatabase, AppTransaction } from './db'
 
 // ユーザー ID から、その人が持っている権限の一覧を求める。

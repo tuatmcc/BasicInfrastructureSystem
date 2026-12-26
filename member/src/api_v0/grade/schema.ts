@@ -1,7 +1,7 @@
 import { z } from "@hono/zod-openapi"
 import { createRoute } from "@hono/zod-openapi";
 import { createSelectSchema, createInsertSchema, createUpdateSchema } from "drizzle-zod"
-import { grades } from "../../../../share/drizzle/schema"
+import { grades } from "../../../../share/drizzle/member"
 
 export const GradesSchema = createSelectSchema(grades).openapi("Grade")
 

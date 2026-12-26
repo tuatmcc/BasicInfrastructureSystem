@@ -11,7 +11,6 @@ import { AdminUpdateMemberSchema, JoinMemberSchema, RejectApplicationSchema, Upd
 import {
   approveMemberService,
   getDirectoryService,
-  getMemberService,
   joinMemberService,
   listAdminMembersService,
   rejectMemberService,
@@ -20,6 +19,7 @@ import {
 } from './service'
 import { issueMembershipCertificate } from '../../../../community/src/core/membership-certificate'
 import { CHECKED_PERMISSIONS } from '../../../../share/permissions'
+import { applyAsNewUser, applyMigrations, approveMember, promoteToAdmin } from '../../../../share/testing/migrations'
 
 type JsonResponse = { body: unknown; status: number }
 
@@ -40,6 +40,8 @@ const applicationInput = {
   allergyDetails: null,
 }
 
+const adminMemberId = '00000000-0000-4000-8000-00000000000a'
+
 const applicant: appUser = {
   id: 'test-applicant',
   name: 'Applicant',
@@ -52,7 +54,7 @@ const applicant: appUser = {
 const admin: appUser = {
   id: 'test-admin',
   name: 'Admin',
-  memberId: null,
+  memberId: adminMemberId,
 
   permissions: [...CHECKED_PERMISSIONS],
 }
@@ -71,7 +73,7 @@ const createContext = (
     setIdentity: () => {},
     transaction: async <T>(operation: (tx: unknown) => Promise<T>): Promise<T> => {
       return db.transaction(async (tx) => {
-        await tx.execute(sql.raw('set local role app_rls'))
+        await tx.execute(sql.raw('set local role member_app'))
         await tx.execute(sql`
           select
             set_config('app.current_user_id', ${currentUser.id}, true),
@@ -109,184 +111,17 @@ const createContext = (
 const asResponse = (response: unknown) => response as JsonResponse
 const callHandler = (handler: Function, context: unknown) => handler(context, async () => {})
 
+// 本物の migration を流し、在籍中の管理者と、ログインしただけの申請者を用意する
 const setupWorkflowDatabase = async () => {
   const client = await PGlite.create()
+  await applyMigrations(client)
+  await applyAsNewUser(client, { userId: admin.id, memberId: adminMemberId })
+  await promoteToAdmin(client, admin.id)
+  await approveMember(client, admin.id, adminMemberId)
   await client.exec(`
-    create role app_rls;
-    grant app_rls to current_user;
-
-    create table grades (
-      id integer primary key,
-      code text not null unique,
-      display_grade text not null unique,
-      sort_order smallint not null unique,
-      is_active boolean not null default true,
-      created_at timestamptz not null default now(),
-      updated_at timestamptz not null default now()
-    );
-
-    create table members (
-      member_id uuid primary key default gen_random_uuid(),
-      registered_name text not null,
-      grade_id integer not null references grades(id),
-      emergency_contact text not null,
-      student_id text not null,
-      student_email text not null,
-      insurance boolean not null default false,
-      some_allergy boolean not null default false,
-      allergy_details text,
-      member_status text not null default 'pending'
-        check (member_status in ('pending', 'active', 'rejected', 'withdrawn')),
-      application_version integer not null default 1 check (application_version > 0),
-      submitted_at timestamptz not null default now(),
-      reviewed_at timestamptz,
-      reviewed_by_user_id text,
-      review_reason text,
-      created_at timestamptz not null default now(),
-      updated_at timestamptz not null default now(),
-      constraint members_rejection_reason_required check (
-        member_status <> 'rejected' or btrim(coalesce(review_reason, '')) <> ''
-      )
-    );
-    create unique index members_student_id_unique on members(student_id);
-    create unique index members_student_email_unique on members(student_email);
-
-    create schema app_auth;
-    create table app_auth."user" (
-      id text primary key,
-      name text not null,
-      email text not null unique,
-      email_verified boolean not null,
-      image text,
-      created_at timestamp not null,
-      updated_at timestamp not null
-    );
-
-    -- Domain-side account record; user_id is a value, not a foreign key.
-    create table app_accounts (
-      user_id text primary key,
-      member_id uuid unique references members(member_id),
-      created_at timestamptz not null default now(),
-      updated_at timestamptz not null default now()
-    );
-
-    create table member_directory_profiles (
-      member_id uuid primary key references members(member_id),
-      display_name text not null,
-      skills text[] not null default array[]::text[],
-      interests text[] not null default array[]::text[],
-      current_activities text not null default '',
-      bio text not null default '',
-      directory_visible boolean not null default false,
-      created_at timestamptz not null default now(),
-      updated_at timestamptz not null default now()
-    );
-
-    create table used_membership_certificates (
-      certificate_id uuid primary key,
-      expires_at timestamptz not null
-    );
-
-    create table member_status_history (
-      history_id bigint generated always as identity primary key,
-      member_id uuid not null references members(member_id),
-      from_status text,
-      to_status text not null,
-      changed_by_user_id text,
-      reason text,
-      created_at timestamptz not null default now()
-    );
-
-    insert into grades(id, code, display_grade, sort_order) values
-      (1, 'B1', 'B1', 10),
-      (2, 'B2', 'B2', 20);
-    insert into app_auth."user"(id, name, email, email_verified, created_at, updated_at) values
-      ('test-admin', 'Admin', 'admin@example.test', true, now(), now()),
-      ('test-applicant', 'Applicant', 'applicant@example.test', true, now(), now());
-    insert into app_accounts(user_id) values ('test-admin'), ('test-applicant');
-    create schema app_private;
-    create table test_permissions(user_id text, permission_key text);
-    insert into test_permissions select 'test-admin', unnest(array['member.read_private','member.review','member.edit','role.manage','event.manage']);
-    grant usage on schema app_private to app_rls;
-    grant select on test_permissions to app_rls;
-    create function app_private.permissions_for(subject_id text) returns text[] language sql as $fn$
-      select coalesce(array_agg(permission_key), array[]::text[]) from test_permissions where user_id = subject_id
-    $fn$;
-    create function app_private.current_member_id() returns uuid language sql as $fn$
-      select member_id from app_accounts where user_id = current_setting('app.current_user_id', true)
-    $fn$;
-    create schema app_api;
-    create view app_api.member_directory_entries as
-      select
-        profile.member_id,
-        account.user_id,
-        profile.display_name,
-        grade.code as grade_code,
-        grade.display_grade,
-        profile.skills,
-        profile.interests,
-        profile.current_activities,
-        profile.bio
-      from member_directory_profiles profile
-      join members member on member.member_id = profile.member_id
-      join grades grade on grade.id = member.grade_id
-      join app_accounts account on account.member_id = member.member_id
-      where profile.directory_visible and member.member_status = 'active';
-
-    grant usage on schema public, app_api, app_auth to app_rls;
-    grant select on grades to app_rls;
-    grant select, insert, update on members, member_directory_profiles to app_rls;
-    grant select on app_auth."user" to app_rls;
-    grant select, insert, update on app_accounts to app_rls;
-    grant select on member_status_history to app_rls;
-    grant select, insert, delete on used_membership_certificates to app_rls;
-    grant select on app_api.member_directory_entries to app_rls;
-
-    alter table grades enable row level security;
-    alter table members enable row level security;
-    alter table member_directory_profiles enable row level security;
-    alter table app_auth."user" enable row level security;
-    alter table app_accounts enable row level security;
-    alter table member_status_history enable row level security;
-
-    create policy grades_read on grades for select to app_rls using (
-      current_setting('app.current_user_id', true) <> ''
-    );
-    create policy users_all on app_auth."user" for all to app_rls using (true) with check (true);
-    create policy accounts_all on app_accounts for all to app_rls using (true) with check (true);
-    create policy members_read on members for select to app_rls using (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-      or member_id = app_private.current_member_id()
-    );
-    create policy members_insert on members for insert to app_rls with check (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-      or exists (select 1 from app_accounts where user_id = current_setting('app.current_user_id', true) and member_id is null)
-    );
-    create policy members_update on members for update to app_rls using (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-      or member_id = app_private.current_member_id()
-    ) with check (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-      or member_id = app_private.current_member_id()
-    );
-    create policy profiles_read on member_directory_profiles for select to app_rls using (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-      or member_id = app_private.current_member_id()
-    );
-    create policy profiles_insert on member_directory_profiles for insert to app_rls with check (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-    );
-    create policy profiles_update on member_directory_profiles for update to app_rls using (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-      or member_id = app_private.current_member_id()
-    ) with check (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-      or member_id = app_private.current_member_id()
-    );
-    create policy history_read on member_status_history for select to app_rls using (
-      'member.edit' = any(app_private.permissions_for(current_setting('app.current_user_id', true)))
-      or member_id = app_private.current_member_id()
-    );
+    insert into app_auth."user" (id, name, email, email_verified, created_at, updated_at)
+    values ('${applicant.id}', 'Applicant', 'applicant@example.test', true, now(), now());
+    insert into member.app_accounts (user_id) values ('${applicant.id}');
   `)
   return { client, db: drizzle(client) }
 }
@@ -308,9 +143,9 @@ test('membership application uses one versioned row through reject, resubmit, ap
     const memberId = pending.memberId
 
     await client.exec('reset role')
-    const linked = await client.query<{ member_id: string }>(`select member_id from app_accounts where user_id = 'test-applicant'`)
+    const linked = await client.query<{ member_id: string }>(`select member_id from member.app_accounts where user_id = 'test-applicant'`)
     assert.equal(linked.rows[0].member_id, memberId)
-    const initialProfileCount = await client.query<{ count: number }>('select count(*)::int as count from member_directory_profiles')
+    const initialProfileCount = await client.query<{ count: number }>('select count(*)::int as count from member.member_directory_profiles')
     assert.equal(initialProfileCount.rows[0].count, 0)
 
     const linkedApplicant = { ...applicant, memberId }
@@ -470,7 +305,8 @@ test('参加の証明書がなければ、申請も承認もできない', async
   const countOf = async (status: string) => {
     await client.exec('reset role')
     const result = await client.query<{ count: number }>(
-      `select count(*)::int as count from members where member_status = '${status}'`,
+      `select count(*)::int as count from member.members
+       where member_status = '${status}' and member_id <> '${adminMemberId}'`,
     )
     return result.rows[0].count
   }
@@ -505,7 +341,7 @@ test('empty RLS context can use auth tables but cannot read business data', asyn
   try {
     await client.exec(`
       begin;
-      set local role app_rls;
+      set local role member_app;
       select set_config('app.current_user_id', '', true);
       select set_config('app.current_member_id', '', true);
       select set_config('app.current_user_role', '', true);
@@ -514,10 +350,10 @@ test('empty RLS context can use auth tables but cannot read business data', asyn
       'select count(*)::int as count from app_auth."user"',
     )
     const gradeRows = await client.query<{ count: number }>(
-      'select count(*)::int as count from grades',
+      'select count(*)::int as count from member.grades',
     )
     const memberRows = await client.query<{ count: number }>(
-      'select count(*)::int as count from members',
+      'select count(*)::int as count from member.members',
     )
     assert.equal(authUsers.rows[0].count, 2)
     assert.equal(gradeRows.rows[0].count, 0)
@@ -562,52 +398,11 @@ test('development auth reloads memberId and downstream failures remain server er
   const client = await PGlite.create()
   try {
     const memberId = '22222222-2222-4222-8222-222222222222'
+    await applyMigrations(client)
+    await applyAsNewUser(client, { userId: 'user-1', memberId })
     await client.exec(`
-      create role app_rls;
-      create table members (member_id uuid primary key);
-      create schema app_auth;
-      create table app_auth."user" (
-        id text primary key,
-        name text not null
-      );
-      create table app_accounts (
-        user_id text primary key,
-        member_id uuid references members(member_id)
-      );
-      create table app_auth.session (
-        id text primary key,
-        user_id text not null references app_auth."user"(id),
-        expires_at timestamp not null
-      );
-      create table app_roles (role_key text primary key);
-      create table permissions (permission_key text primary key);
-      create table role_permissions (
-        role_key text not null references app_roles(role_key),
-        permission_key text not null references permissions(permission_key),
-        primary key (role_key, permission_key)
-      );
-      create table member_roles (
-        member_id uuid not null references members(member_id),
-        role_key text not null references app_roles(role_key),
-        primary key (member_id, role_key)
-      );
-      create schema app_private;
-      grant usage on schema app_private to app_rls;
-      create function app_private.permissions_for(subject_id text) returns text[] language sql as $fn$
-        select coalesce(array_agg(distinct rp.permission_key), array[]::text[])
-        from app_accounts a join member_roles mr on mr.member_id = a.member_id
-        join role_permissions rp on rp.role_key = mr.role_key where a.user_id = subject_id
-      $fn$;
-      insert into members values ('${memberId}');
-      insert into app_auth."user" values ('user-1', 'test-user');
-      insert into app_accounts values ('user-1', '${memberId}');
-      insert into app_auth.session values ('session-1', 'user-1', now() + interval '1 hour');
-      grant app_rls to current_user;
-      grant usage on schema app_auth to app_rls;
-      grant select on app_auth."user", app_auth.session to app_rls;
-      grant select on app_accounts to app_rls;
-      grant select on member_roles, role_permissions to app_rls;
-      set role app_rls;
+      insert into app_auth.session (id, user_id, token, expires_at, created_at, updated_at)
+      values ('session-1', 'user-1', 'session-token', now() + interval '1 hour', now(), now());
     `)
     const db = createRlsDatabase(drizzle(client) as never)
     let captured: appUser | undefined

@@ -33,7 +33,7 @@ test('RLS transactions snapshot identity and serialize SET LOCAL context', async
   assert.equal(transactions.length, 2)
 
   for (const statements of transactions) {
-    assert.match(statements[0]?.sql ?? '', /^set local role app_rls$/)
+    assert.match(statements[0]?.sql ?? '', /^set local role member_app$/)
     assert.match(statements[1]?.sql ?? '', /set_config\('app\.current_user_id'/)
     assert.match(statements[1]?.sql ?? '', /set_config\('statement_timeout'/)
     assert.match(statements[1]?.sql ?? '', /set_config\('lock_timeout'/)
@@ -48,16 +48,18 @@ test('RLS transactions snapshot identity and serialize SET LOCAL context', async
 
 test('database runtime role validation fails closed for privileged or non-RLS roles', () => {
   assert.doesNotThrow(() => assertSafeRuntimeRole({
-    roleName: 'app_runtime',
+    roleName: 'member_runtime',
     isSuperuser: false,
     bypassesRls: false,
-    usesAppRls: true,
+    usesAppRole: true,
+    usesOtherServiceRole: false,
   }))
 
   for (const probe of [
-    { roleName: 'postgres', isSuperuser: true, bypassesRls: true, usesAppRls: true },
-    { roleName: 'bypass', isSuperuser: false, bypassesRls: true, usesAppRls: true },
-    { roleName: 'unprivileged', isSuperuser: false, bypassesRls: false, usesAppRls: false },
+    { roleName: 'postgres', isSuperuser: true, bypassesRls: true, usesAppRole: true, usesOtherServiceRole: false },
+    { roleName: 'bypass', isSuperuser: false, bypassesRls: true, usesAppRole: true, usesOtherServiceRole: false },
+    { roleName: 'shared', isSuperuser: false, bypassesRls: false, usesAppRole: true, usesOtherServiceRole: true },
+    { roleName: 'unprivileged', isSuperuser: false, bypassesRls: false, usesAppRole: false, usesOtherServiceRole: false },
   ]) {
     assert.throws(() => assertSafeRuntimeRole(probe), /Unsafe database runtime role/)
   }

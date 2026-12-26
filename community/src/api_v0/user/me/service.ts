@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { AppContext } from "../../../core/types";
 import { getUserMeRoute, updateUserMeRoute } from "./schema";
 import { eq } from "drizzle-orm";
-import { user } from "../../../../../share/drizzle/schema";
+import { user } from "../../../../../share/drizzle/auth";
 
 // ログインの情報だけを返す。部員 ID や権限は member の /api/v0/member/me/permission が答える。
 const currentUserSelection = {

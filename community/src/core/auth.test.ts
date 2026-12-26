@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sign } from 'hono/jwt';
-import { session, user } from '../../../share/drizzle/schema';
+import { session, user } from '../../../share/drizzle/auth';
 import { authMiddleware, type appUser } from './auth';
 
 test('auth middleware reloads the application user and does not turn downstream failures into 401 responses', async () => {

@@ -53,7 +53,7 @@ test('ログインしたばかりの人は、最初に使ったときに登録�
       assert.equal(response.status, 200)
       assert.deepEqual(body, { memberId: null, memberStatus: null, permissions: [] })
     }
-    const accounts = await client.query('select user_id, member_id from public.app_accounts')
+    const accounts = await client.query('select user_id, member_id from member.app_accounts')
     assert.deepEqual(accounts.rows, [{ user_id: 'newcomer', member_id: null }])
   } finally {
     await client.close()
@@ -87,10 +87,10 @@ test('自分の在籍状態と権限が返り、証明書にも今の権限が�
 
     // ロールが変わると、次の証明書から反映される
     await client.exec(`
-      insert into public.app_roles (role_key, display_name) values ('keeper', 'Keeper');
-      insert into public.role_permissions (role_key, permission_key) values ('keeper', 'role.manage');
-      insert into public.member_roles (member_id, role_key, granted_by_user_id) values ('${adminMemberId}', 'keeper', 'test');
-      delete from public.member_roles where member_id = '${adminMemberId}' and role_key = 'admin';
+      insert into member.app_roles (role_key, display_name) values ('keeper', 'Keeper');
+      insert into member.role_permissions (role_key, permission_key) values ('keeper', 'role.manage');
+      insert into member.member_roles (member_id, role_key, granted_by_user_id) values ('${adminMemberId}', 'keeper', 'test');
+      delete from member.member_roles where member_id = '${adminMemberId}' and role_key = 'admin';
     `)
     assert.deepEqual((await issue()).permissions.sort(), ['member.read_public', 'role.manage'])
   } finally {
