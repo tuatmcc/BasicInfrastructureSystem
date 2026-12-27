@@ -43,8 +43,22 @@ export const getAuth = (c: Context<AppContext>, database?: AppDatabase) => {
                 scope: ["guilds"],
             }
         },
+        // 同じ人（IP アドレス）が短い時間に何度も呼ぶのを断る。数えるのは本番だけ（Better Auth の既定）。
+        rateLimit: {
+            customRules: {
+                // 既定は 10 秒に 3 回で、パスワードの総当たりを防ぐためのもの。ここにはパスワードがない。
+                // 部室の Wi-Fi などでは全員の IP アドレスが同じになるので、一斉にログインしても
+                // 弾かれないよう、ほかの API の既定と同じ 10 秒に 100 回にする。
+                "/sign-in/social": { window: 10, max: 100 },
+            },
+        },
         advanced: {
-            cookiePrefix: "app-auth"
+            cookiePrefix: "app-auth",
+            ipAddress: {
+                // Cloudflare が付ける、利用者の IP アドレス。既定の X-Forwarded-For は Worker に届かないので、
+                // 指定しないと全員が 1 人として数えられる。
+                ipAddressHeaders: ["cf-connecting-ip"],
+            },
         }
     });
 };
