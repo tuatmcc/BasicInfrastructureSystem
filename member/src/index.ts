@@ -8,6 +8,7 @@ import { authMiddleware } from './core/auth'
 import { errorHandler } from './core/error'
 
 import { apiv0Router } from './api_v0/router'
+import { LOGIN_CERTIFICATE_HEADER } from '../../share/login-certificate'
 
 const app = new OpenAPIHono<AppContext>()
 
@@ -18,7 +19,7 @@ const app = new OpenAPIHono<AppContext>()
       origin: c.env.FRONTEND_URL || 'http://localhost:3000', // 必要に応じて環境変数から取得
       credentials: true,
       allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization'],
+      allowHeaders: ['Content-Type', 'Authorization', LOGIN_CERTIFICATE_HEADER],
     })
     return corsMiddleware(c, next)
   })

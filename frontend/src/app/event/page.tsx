@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { PermissionCertificateError } from '@/lib/permission-certificate';
+import { CertificateError } from '@/lib/certificate-error';
 import { getServerClients } from '@/lib/server-clients';
 import CreateEventMessageForm from './CreateEventMessageForm';
 import { buildEventDetailHref, getEventMessageTitle } from './eventUtils';
@@ -34,7 +34,7 @@ export default async function EventPage() {
     }
   } catch (err) {
     console.error('Error fetching event messages:', err);
-    error = err instanceof PermissionCertificateError
+    error = err instanceof CertificateError
       ? err.message
       : 'イベント通知一覧の取得中にサーバーエラーが発生しました。';
   }

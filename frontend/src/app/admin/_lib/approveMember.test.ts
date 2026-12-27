@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createCommunityClient, createMemberClient } from '@/lib/client'
+import { createClients } from '@/lib/client'
 import { MemberApiError } from './adminMemberUtils'
 import { approveMember } from './approveMember'
 
@@ -10,14 +10,13 @@ const approve = async (respond: { verify: () => Response; approve: () => Respons
   const calls: { path: string; body: unknown }[] = []
   globalThis.fetch = async (input, init) => {
     const path = new URL(String(input)).pathname
-    if (path.endsWith('/permission/certificate')) return Response.json({ certificate: 'permission' })
+    if (path.endsWith('/certificate')) return Response.json({ certificate: 'permission' })
     calls.push({ path, body: init?.body ? JSON.parse(String(init.body)) : null })
     return path.endsWith('/verify') ? respond.verify() : respond.approve()
   }
   try {
-    const memberClient = createMemberClient()
     const error = await approveMember(
-      { memberClient, communityClient: createCommunityClient(memberClient) },
+      createClients(),
       { memberId: 'member-1', userId: 'user-1', expectedVersion: 3 },
     ).then(() => null, (cause: Error) => cause)
     return { error, calls }

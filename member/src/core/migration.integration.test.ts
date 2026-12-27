@@ -94,7 +94,7 @@ test('運用手順で作る接続用のログインは、サービスのロー�
   }
 })
 
-// U-10：member と community は、互いの表に触れない（docs/aidlc/components.md 2.1）。
+// U-10・U-11：member と community は、互いの表に触れない。ログインの表は community だけが使う（docs/aidlc/components.md 2.1）。
 // 新しい表を足したときも漏れないよう、表の名前は書かずに、スキーマにあるすべてを調べる。
 test('それぞれのサービスは、相手の表を読み書きできない', async () => {
   const client = await PGlite.create()
@@ -116,9 +116,7 @@ test('それぞれのサービスは、相手の表を読み書きできない',
     `, [role, schemas])).rows.map((row) => row.grant)
 
     assert.deepEqual(await allowed('community_runtime', ['member', 'app_api', 'app_private']), [])
-    assert.deepEqual(await allowed('member_runtime', ['community']), [])
-    // U-11 まで残す例外。ログインが有効かを確かめるために読むだけ
-    assert.deepEqual(await allowed('member_runtime', ['app_auth']), ['app_auth.session SELECT', 'app_auth.user SELECT'])
+    assert.deepEqual(await allowed('member_runtime', ['community', 'app_auth']), [])
     // 上の調べ方が正しく働いていること（自分の表は使える）も確かめる
     assert.ok((await allowed('member_runtime', ['member'])).includes('member.members UPDATE'))
     assert.ok((await allowed('community_runtime', ['community'])).includes('community.event_messages DELETE'))
@@ -134,8 +132,8 @@ test('それぞれのサービスは、相手の表を読み書きできない',
       member_runtime: [
         'select count(*) from community.community_identities',
         'delete from community.used_permission_certificates',
-        'select email from app_auth."user"',
-        'select token from app_auth.session',
+        'select id from app_auth."user"',
+        'select id from app_auth.session',
         'select access_token from app_auth.account',
         'delete from app_auth.session',
         'set role community_app',

@@ -1,9 +1,10 @@
 import type { Context, Next } from 'hono'
 import { AppContext } from './types'
 import { verify } from 'hono/jwt'
-import { and, eq, gt } from 'drizzle-orm'
-import { session, user } from '../../../share/drizzle/auth'
+import { eq } from 'drizzle-orm'
 import { appAccounts } from '../../../share/drizzle/member'
+import { LOGIN_CERTIFICATE_HEADER } from '../../../share/login-certificate'
+import { isValidLoginCertificate } from './login-certificate'
 import { findPermissions } from './permissions'
 
 export type authUser = {
@@ -12,7 +13,6 @@ export type authUser = {
 
 export type appUser = {
   id: string
-  name: string
   memberId: string | null
   /**
    * この呼び出し元ができること。部員が持つロールからたどって求めた権限の一覧。
@@ -21,73 +21,30 @@ export type appUser = {
   permissions: readonly string[]
 }
 
-// 認証ストアから見た「呼び出し元が誰か」。
-const subjectSelection = {
-  id: user.id,
-  name: user.name,
-}
-
-// ドメインから見た「呼び出し元はどの部員か」。
-const accountSelection = {
-  memberId: appAccounts.memberId,
-}
-
-// 認証ストアとドメインの境目。両方を読むのはここだけ。
-// 2 つの検索は app_auth と member をまたいで結合せず、別々に行う。
-// 認証ストアを別のデータベースへ移したとき、1 つ目だけを外部への問い合わせに
-// 置き換えれば済むようにするため。
-const loadAppUser = async (
-  c: Context<AppContext>,
-  userId: string,
-  sessionId?: string,
-): Promise<appUser | null> => {
-  const resolved = await c.get('db').transaction(async (db) => {
-    const [subject] = sessionId
-      ? await db
-        .select(subjectSelection)
-        .from(user)
-        .innerJoin(session, eq(session.userId, user.id))
-        .where(and(
-          eq(user.id, userId),
-          eq(session.id, sessionId),
-          gt(session.expiresAt, new Date()),
-        ))
-        .limit(1)
-      : await db
-        .select(subjectSelection)
-        .from(user)
-        .where(eq(user.id, userId))
-        .limit(1);
-
-    if (!subject) return null;
-
-    const [account] = await db
-      .select(accountSelection)
+// ログインしている人が、どの部員で、何ができるかを調べる。
+// 誰がログインしているかは、証明書で確かめ終えている。ログインの表（app_auth）は読まない。
+const loadAppUser = async (c: Context<AppContext>, userId: string): Promise<appUser> => {
+  const db = c.get('db')
+  const loaded = await db.transaction(async (tx) => {
+    const [account] = await tx
+      .select({ memberId: appAccounts.memberId })
       .from(appAccounts)
-      .where(eq(appAccounts.userId, subject.id));
+      .where(eq(appAccounts.userId, userId));
 
     // ログインしたばかりの人には、まだ行がない。member を最初に使ったときに作る。
     if (!account) {
-      await db.insert(appAccounts).values({ userId: subject.id }).onConflictDoNothing();
+      await tx.insert(appAccounts).values({ userId }).onConflictDoNothing();
     }
 
     return {
-      id: subject.id,
-      name: subject.name,
+      id: userId,
       memberId: account?.memberId ?? null,
-      permissions: await findPermissions(db, subject.id),
+      permissions: await findPermissions(tx, userId),
     };
   });
 
-  if (!resolved) {
-    return null;
-  }
-
-  c.get('db').setIdentity({
-    userId: resolved.id,
-  });
-
-  return resolved;
+  db.setIdentity({ userId });
+  return loaded;
 }
 
 // 開発用の抜け道はトークンの検証を丸ごと飛ばすので、デプロイ先で有効になると
@@ -107,10 +64,9 @@ const isLocalRequest = (c: Context<AppContext>) => {
 
 export const authMiddleware = async (c: Context<AppContext>, next: Next) => {
   let userId: string;
-  let sessionId: string | undefined;
 
   if (c.env.NODE_ENV === 'development' && isLocalRequest(c)) {
-    // 開発用：データベースにあるモックユーザーの最新の状態を読み込む。
+    // 開発用：データベースにあるモックユーザーの最新の状態を読み込む。証明書も要らない。
     const developmentUserId = c.env.DEV_USER_ID?.trim();
     if (!developmentUserId) {
       return c.json({ error: 'Development authentication requires DEV_USER_ID' }, 500);
@@ -143,18 +99,23 @@ export const authMiddleware = async (c: Context<AppContext>, next: Next) => {
         return c.json({ error: 'Unauthorized: Session binding is missing' }, 401);
       }
       userId = payload.id;
-      sessionId = payload.sid;
     } catch (error) {
       console.error("[Auth Middleware] Invalid token:", error);
       return c.json({ error: 'Unauthorized: Invalid token' }, 401);
     }
+
+    // トークンは最大 7 日使えるので、これだけではログアウトしたかどうかがわからない。
+    // ログインが今も有効なことは、community が発行した証明書で確かめる。
+    // 使えないときは、401 ではなく 428（先に必要なものがある）を返し、画面がもらい直せるようにする。
+    const certificate = c.req.header(LOGIN_CERTIFICATE_HEADER);
+    if (!certificate) {
+      return c.json({ error: 'A login certificate is required', code: 'login_certificate_required' }, 428);
+    }
+    if (!await isValidLoginCertificate(certificate, c.env.JWT_SECRET, userId)) {
+      return c.json({ error: 'The login certificate is not valid', code: 'login_certificate_invalid' }, 428);
+    }
   }
 
-  const currentUser = await loadAppUser(c, userId, sessionId);
-  if (!currentUser) {
-    return c.json({ error: 'Unauthorized: User not found' }, 401);
-  }
-
-  c.set('appUser', currentUser);
+  c.set('appUser', await loadAppUser(c, userId));
   await next();
 }

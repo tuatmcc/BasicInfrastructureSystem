@@ -4,6 +4,8 @@ import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { Hono } from 'hono'
 import { sign, verify } from 'hono/jwt'
+import { issueLoginCertificate } from '../../../../../../community/src/core/login-certificate'
+import { LOGIN_CERTIFICATE_HEADER } from '../../../../../../share/login-certificate'
 import { CHECKED_PERMISSIONS } from '../../../../../../share/permissions'
 import { applyAsNewUser, applyMigrations, approveMember, promoteToAdmin } from '../../../../../../share/testing/migrations'
 import { authMiddleware } from '../../../../core/auth'
@@ -28,26 +30,20 @@ const setUp = async () => {
     app.use(authMiddleware)
     app.route('/', myPermissionRouter)
     const token = await sign({ id: userId, sid: `session-${userId}` }, SECRET, 'HS256')
-    const response = await app.request(path, { method, headers: { Authorization: `Bearer ${token}` } }, { JWT_SECRET: SECRET })
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      [LOGIN_CERTIFICATE_HEADER]: await issueLoginCertificate(userId, SECRET),
+    }
+    const response = await app.request(path, { method, headers }, { JWT_SECRET: SECRET })
     return { response, body: await response.json() as any }
   }
-  const logIn = (userId: string) => client.exec(`
-    insert into app_auth.session (id, expires_at, token, created_at, updated_at, user_id)
-    values ('session-${userId}', now() + interval '1 day', 'token-${userId}', now(), now(), '${userId}')
-  `)
-  return { client, callAs, logIn }
+  return { client, callAs }
 }
 
 test('ログインしたばかりの人は、最初に使ったときに登録され、何の権限も持たない', async () => {
-  const { client, callAs, logIn } = await setUp()
+  const { client, callAs } = await setUp()
   try {
-    // community がログインを済ませた直後。member 側にはまだ何もない
-    await client.exec(`
-      insert into app_auth."user" (id, name, email, email_verified, created_at, updated_at)
-      values ('newcomer', 'Newcomer', 'newcomer@example.test', true, now(), now())
-    `)
-    await logIn('newcomer')
-
+    // community がログインを済ませ、証明書を出した直後。member 側にはまだ何もない
     for (let visit = 0; visit < 2; visit += 1) {
       const { response, body } = await callAs('newcomer')
       assert.equal(response.status, 200)
@@ -61,12 +57,11 @@ test('ログインしたばかりの人は、最初に使ったときに登録�
 })
 
 test('自分の在籍状態と権限が返り、証明書にも今の権限が入る', async () => {
-  const { client, callAs, logIn } = await setUp()
+  const { client, callAs } = await setUp()
   try {
     await applyAsNewUser(client, { userId: 'admin', memberId: adminMemberId })
     await promoteToAdmin(client, 'admin')
     await approveMember(client, 'admin', adminMemberId)
-    await logIn('admin')
 
     const me = await callAs('admin')
     assert.equal(me.body.memberId, adminMemberId)

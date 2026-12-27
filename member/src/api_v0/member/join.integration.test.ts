@@ -17,7 +17,9 @@ import {
   updateAdminMemberService,
   updateMemberService,
 } from './service'
+import { issueLoginCertificate } from '../../../../community/src/core/login-certificate'
 import { issueMembershipCertificate } from '../../../../community/src/core/membership-certificate'
+import { LOGIN_CERTIFICATE_HEADER } from '../../../../share/login-certificate'
 import { CHECKED_PERMISSIONS } from '../../../../share/permissions'
 import { applyAsNewUser, applyMigrations, approveMember, promoteToAdmin } from '../../../../share/testing/migrations'
 
@@ -44,7 +46,6 @@ const adminMemberId = '00000000-0000-4000-8000-00000000000a'
 
 const applicant: appUser = {
   id: 'test-applicant',
-  name: 'Applicant',
   memberId: null,
 
   // Not a member yet, so no role grants it anything.
@@ -53,7 +54,6 @@ const applicant: appUser = {
 
 const admin: appUser = {
   id: 'test-admin',
-  name: 'Admin',
   memberId: adminMemberId,
 
   permissions: [...CHECKED_PERMISSIONS],
@@ -336,7 +336,7 @@ test('参加の証明書がなければ、申請も承認もできない', async
   }
 })
 
-test('empty RLS context can use auth tables but cannot read business data', async () => {
+test('empty RLS context cannot read business data', async () => {
   const { client } = await setupWorkflowDatabase()
   try {
     await client.exec(`
@@ -346,16 +346,12 @@ test('empty RLS context can use auth tables but cannot read business data', asyn
       select set_config('app.current_member_id', '', true);
       select set_config('app.current_user_role', '', true);
     `)
-    const authUsers = await client.query<{ count: number }>(
-      'select count(*)::int as count from app_auth."user"',
-    )
     const gradeRows = await client.query<{ count: number }>(
       'select count(*)::int as count from member.grades',
     )
     const memberRows = await client.query<{ count: number }>(
       'select count(*)::int as count from member.members',
     )
-    assert.equal(authUsers.rows[0].count, 2)
     assert.equal(gradeRows.rows[0].count, 0)
     assert.equal(memberRows.rows[0].count, 0)
   } finally {
@@ -400,10 +396,6 @@ test('development auth reloads memberId and downstream failures remain server er
     const memberId = '22222222-2222-4222-8222-222222222222'
     await applyMigrations(client)
     await applyAsNewUser(client, { userId: 'user-1', memberId })
-    await client.exec(`
-      insert into app_auth.session (id, user_id, token, expires_at, created_at, updated_at)
-      values ('session-1', 'user-1', 'session-token', now() + interval '1 hour', now(), now());
-    `)
     const db = createRlsDatabase(drizzle(client) as never)
     let captured: appUser | undefined
     const baseContext = {
@@ -417,12 +409,15 @@ test('development auth reloads memberId and downstream failures remain server er
     assert.equal(captured?.memberId, memberId)
 
     const secret = 'test-secret-at-least-32-characters-long'
-    const token = await sign({ id: 'user-1', sid: 'session-1' }, secret, 'HS256')
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${await sign({ id: 'user-1', sid: 'session-1' }, secret, 'HS256')}`,
+      [LOGIN_CERTIFICATE_HEADER]: await issueLoginCertificate('user-1', secret),
+    }
     await assert.rejects(
       authMiddleware({
         ...baseContext,
         env: { NODE_ENV: 'production', JWT_SECRET: secret },
-        req: { header: (name: string) => name === 'Authorization' ? `Bearer ${token}` : undefined },
+        req: { header: (name: string) => headers[name] },
       } as never, async () => { throw new Error('downstream database failure') }),
       /downstream database failure/,
     )
